@@ -120,6 +120,20 @@ HISTORICAL = "HISTORICAL"
 MAP_STATUSES = frozenset({PROVISIONAL, HISTORICAL})
 
 
+def _fit(a: tuple[Decimal, Decimal], b: tuple[Decimal, Decimal]) -> float:
+    """Intersection over union of two bands: 1.0 only when they are the same band.
+
+    `overlap()` divides by the narrower band, so it answers *"is one inside the other?"*.
+    This divides by the union, so it answers *"are these the same band?"* — the question
+    `_known_match` has to settle when more than one known node passes its gate.
+    """
+    lo, hi = max(a[0], b[0]), min(a[1], b[1])
+    if hi <= lo:
+        return 0.0
+    union = max(a[1], b[1]) - min(a[0], b[0])
+    return 1.0 if union <= ZERO else float((hi - lo) / union)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 @dataclass
 class LiveNode:
@@ -391,11 +405,35 @@ class Frontier:
         node's span could land inside a shelf the frozen map already describes — measured
         at 3 of 37. A proposal landing on frozen territory is not a new structure, so
         there is nothing to clamp and nothing to reclaim: it is `M001`'s node, seen again.
+
+        ## Which one, when several qualify
+
+        The gate is `overlap() >= SAME_NODE_OVERLAP`. `overlap()` is shared height over
+        the **narrower** band. On a map with neighbouring or nested shelves, more than one
+        known node can pass it. The first version returned the first one in list order,
+        which is the **oldest**.
+
+        Reproduced on a synthetic day:
+          * the batch map held `C03` at 57,152-57,179 and `C05` at 57,164-57,191;
+          * price was sitting in `C05`;
+          * the frontier adopted `C03` instead and armed its break at 57,179, not 57,191;
+          * it reported `ACCEPTED_ABOVE` while price was still inside the shelf it stood in.
+
+        The choice is now the **best-fitting band**, scored as intersection over union.
+        The narrower-band measure cannot rank the candidates: it scores every container
+        1.0, so a range would tie with the cluster inside it. Ties go to the most recent.
+        Which nodes pass the gate is unchanged; only the choice among them is new.
         """
+        best: Node | None = None
+        best_key: tuple[float, int] = (-1.0, -1)
         for node in self._known:
-            if overlap((node.low, node.high), (p.low, p.high)) >= SAME_NODE_OVERLAP:
-                return node
-        return None
+            band = (node.low, node.high)
+            if overlap(band, (p.low, p.high)) < SAME_NODE_OVERLAP:
+                continue
+            key = (_fit(band, (p.low, p.high)), node.end)
+            if key > best_key:
+                best, best_key = node, key
+        return best
 
     def _mint(self, p: Proposal, tol: Decimal, status: str) -> LiveNode:
         """A genuinely new structure. Only reached when nothing known describes it."""

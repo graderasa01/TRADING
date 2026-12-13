@@ -31,8 +31,16 @@ IST = ZoneInfo("Asia/Kolkata")
 
 Timeframe = Literal["1m", "5m", "15m"]
 BornTimeframe = Literal["1m", "5m", "15m", "1d"]
+#: Calendar bars — one session, one ISO week. **Not** a `Timeframe`: the aggregator, the
+#: level engine and every trading module stay on the three intraday timeframes, and
+#: `TF_MINUTES` stays intraday so nothing can bucket minutes into them by accident. They
+#: exist so an observation layer (`src/mtfmap`) can feed daily and weekly bars to the box
+#: detector. D-032.
+SessionTimeframe = Literal["1d", "1w"]
+CandleTimeframe = Literal["1m", "5m", "15m", "1d", "1w"]
 
 TF_MINUTES: dict[str, int] = {"1m": 1, "5m": 5, "15m": 15}
+SESSION_TIMEFRAMES: frozenset[str] = frozenset({"1d", "1w"})
 
 ZERO = Decimal("0")
 HALF = Decimal("0.5")
@@ -63,7 +71,7 @@ def to_decimal(value: Any) -> Decimal:
 @dataclass(frozen=True, slots=True)
 class Candle:
     symbol: str
-    tf: Timeframe
+    tf: CandleTimeframe
     open_time: datetime          # inclusive
     close_time: datetime         # exclusive — visible to the engine only after this
     o: Decimal
@@ -78,10 +86,26 @@ class Candle:
             raise InvariantError(f"naive datetime on {self.symbol} {self.tf} {self.open_time}")
         if self.close_time <= self.open_time:
             raise InvariantError(f"close_time {self.close_time} <= open_time {self.open_time}")
-        expected = timedelta(minutes=TF_MINUTES[self.tf])
-        if self.close_time - self.open_time != expected:
-            raise InvariantError(
-                f"{self.tf} candle spans {self.close_time - self.open_time}, expected {expected}")
+        if self.tf in TF_MINUTES:
+            expected = timedelta(minutes=TF_MINUTES[self.tf])
+            if self.close_time - self.open_time != expected:
+                raise InvariantError(
+                    f"{self.tf} candle spans {self.close_time - self.open_time}, "
+                    f"expected {expected}")
+        elif self.tf == "1d":
+            # A session bar opens and closes on one date. Its length is whatever the
+            # session was (an abbreviated or Muhurat session is shorter), so the exact
+            # duration check above has no daily equivalent; the date is the invariant.
+            if self.close_time.date() != self.open_time.date():
+                raise InvariantError(
+                    f"1d candle spans {self.open_time:%Y-%m-%d} to {self.close_time:%Y-%m-%d}")
+        elif self.tf == "1w":
+            if self.open_time.isocalendar()[:2] != self.close_time.isocalendar()[:2]:
+                raise InvariantError(
+                    f"1w candle spans two ISO weeks: {self.open_time:%Y-%m-%d} to "
+                    f"{self.close_time:%Y-%m-%d}")
+        else:
+            raise InvariantError(f"unknown timeframe {self.tf!r}")
         if not (self.l <= self.o <= self.h and self.l <= self.c <= self.h):
             raise InvariantError(
                 f"OHLC impossible at {self.open_time:%Y-%m-%d %H:%M}: "
@@ -136,6 +160,18 @@ class Candle:
     @property
     def session_date(self) -> date:
         return self.open_time.date()
+
+
+def is_session_gap(a: Candle, b: Candle) -> bool:
+    """Does the step from `a` to the next candle `b` jump an overnight the bars don't cover?
+
+    On intraday bars the overnight gap is not market movement, and the box engine drops
+    it (`adaptive.migration(session_aware=True)`, `structure.split_moves_at_sessions`).
+    On daily or weekly bars every step crosses a night. There the close-to-close change
+    **is** the movement being measured, so dropping it would leave nothing to measure.
+    This is the one place that difference is decided.
+    """
+    return a.tf in TF_MINUTES and a.session_date != b.session_date
 
 
 # ─────────────────────────────────────────────────────────────────────────────

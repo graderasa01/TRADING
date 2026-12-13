@@ -31,6 +31,7 @@ pre-made by the user and are implemented as written. `D-012` onward are new.
 | D-018 | abbreviated sessions excluded, full weekend sessions kept | **data** | yes |
 | D-021 | an HTF candle built from a filled minute is synthetic | P0 | yes |
 | D-022 | feed gap raises for a named day, skips during a sweep | P0 | yes |
+| D-032 | daily/weekly bars are candles, not trading timeframes | map | yes |
 
 ---
 
@@ -350,6 +351,36 @@ pending key waits for (`setups.` → P3, `risk.` → P4, and so on). That list m
 must never grow. `test_key_coverage_matcher_actually_catches_a_hardcoded_default` shows the
 check failing on the exact shape of the bug, because a guard nobody has seen fail is not
 known to work.
+
+## D-032 — Daily and weekly bars are candles, but not timeframes the engine trades on
+**Asked for:** box maps built on weekly, daily and 15m bars, seen together on one chart
+(`src/mtfmap`, `MTF-MAP.md`).
+
+**Chosen:**
+- `Candle.tf` now also accepts `"1d"` and `"1w"`, as `SessionTimeframe`.
+- `Timeframe` and `TF_MINUTES` stay `1m / 5m / 15m`. So the aggregator, the level engine
+  and every trading module cannot build anything on a calendar bar. The aggregator raises
+  if asked to.
+- The exact-duration invariant applies only to intraday bars. A session's length varies
+  (abbreviated and Muhurat sessions), so the invariant for calendar bars is:
+  - a `1d` bar opens and closes on one date;
+  - a `1w` bar opens and closes in one ISO week.
+- `is_session_gap(a, b)` is the one place that decides whether a step jumps a night the
+  bars do not cover. It is true only between intraday sessions.
+  - On daily and weekly bars, every step crosses a night. There the close-to-close change
+    is the movement being measured.
+  - Before this, `migration(session_aware=True)` read a daily trend as `0.0`, and
+    `split_moves_at_sessions` cut a daily chain into gap segments. Both are pinned in
+    `tests/test_session_gap.py`.
+
+**Not changed:** spec 04's rule, *15m WHERE, 5m WHAT, 1m WHEN*. The multi-timeframe map
+is an observation layer:
+- quarantined from the trading path in both directions;
+- `mtfmap.gates_trades: false`, which the loader enforces;
+- daily and weekly give location and far references and never veto (BOX-MODEL §7).
+
+Making a daily or weekly box gate a trade is a separate decision. It needs measured,
+net-of-cost evidence first.
 
 ## D-025 — `broken` subsumes `accepted_through` for directional levels (open)
 **Observed, not decided.** With acceptance made directional (D-024), a single body close

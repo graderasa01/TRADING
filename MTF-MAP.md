@@ -1,0 +1,269 @@
+# MTF MAP — weekly, daily and 15m boxes, read together
+
+> Code: `src/mtfmap/` · chart: `tools/mtfmap.py` · tests: `tests/test_mtfmap.py` · decision: D-032.
+>
+> **Observation layer.** It describes where price is. Nothing in it is a signal, and
+> nothing in the trading path may read it. `mtfmap.gates_trades: false` is enforced by
+> the loader, and a test enforces the quarantine in both directions.
+
+---
+
+## 0. The one sentence
+
+The weekly and daily boxes say **WHERE** price is. The 15m says **WHAT** price last did.
+The ladder lists every box edge above and below price, each tagged with its timeframe.
+None of it is an instruction.
+
+---
+
+## 1. Three frames, one detector
+
+| frame | bars | role | moves when | parent |
+|---|---|---|---|---|
+| **W** weekly | folded from daily bars | WHERE, at the largest scale | a later ISO week has begun | none |
+| **D** daily | folded from each session | WHERE, inside that | the session's scheduled close, 15:30 | W |
+| **15m** | the repo's own aggregator | WHAT price is doing now | every 15m close | D |
+
+All three frames run on one engine: `build_snapshot`, then `Frontier`, then
+`Interpreter`, with the same parameters. No threshold changes per frame. Only the bars
+differ.
+
+The trading engine's rule, *15m WHERE, 5m WHAT, 1m WHEN*, is not touched. This map moves
+the same idea up one scale for observation. W and D give the location, and the 15m gives
+the event. Neither the daily nor the weekly ever vetoes anything (BOX-MODEL §7).
+
+---
+
+## 2. Bars, and when each one becomes visible
+
+Each bar is an exact OHLC fold of the bars below it, so the three charts never disagree
+about a price. Synthetic (forward-filled) bars are left out of every fold, because spec 02
+excludes them from all detection.
+
+| frame | visible once… | so on a Thursday at 11:00 the frame's last bar is… |
+|---|---|---|
+| 15m | its own close has passed | the 10:45–11:00 bar |
+| 1d | its session's **scheduled** close (15:30) has passed | Wednesday's |
+| 1w | a **later** ISO week has begun | last week's |
+
+**The daily rule reads the clock, not the data.** A daily bar folded from a session still
+in progress closes at the last 15m bar so far, say 11:00. By the 15m rule that bar would
+count as closed at 11:00, and half a day would be mapped as a finished day. This
+look-ahead was real, and `test_no_look_ahead_by_truncation` catches it. The test replays
+data cut off mid-session against the full set, and the two readings must be identical.
+
+**The weekly rule is conservative on purpose.** A week's last session is not known in
+advance: a holiday Friday moves it, and so does a special Saturday session. So "the week
+is over" is decided by the calendar moving on. The cost is that the running week is
+missing from the weekly map until Monday. Nothing trades in between, so nothing is lost.
+
+---
+
+## 3. Freeze, then move only on your own closes
+
+```
+ ... | <-- lookback --> | freeze point | <-- live: previous period + this one --> | now
+     [  build_snapshot(canvas): frozen  ] [  Frontier: one on_candle() per bar  ]
+```
+
+| frame | freeze point = start of the previous… | re-frozen at |
+|---|---|---|
+| 15m | session | the first 15m close of a new session |
+| 1d | ISO week | the first daily close of a new week |
+| 1w | calendar month | the first weekly bar of a new month |
+
+- **Left of the freeze point** the frame's boxes are a frozen snapshot. Nothing edits it.
+- **Right of it** the live frontier reads one bar at a time. A box the frontier mints keeps
+  the edges it was born with.
+- **The previous period, not the current one.** At 09:15 no 15m bar of today exists. A
+  frontier frozen at today's start would have nothing to read, and the 15m map would go
+  blank at every open.
+
+So between two freeze points a frame changes only when one of its own bars closes. A
+weekly box cannot move on a Tuesday. `test_a_frame_moves_only_on_its_own_closes` pins
+this.
+
+---
+
+## 4. How far back each frame looks: the flow-anchored lookback
+
+Too short a canvas cannot see the flow price is in. Too long a canvas maps years that no
+longer matter. So each frame looks back **to where its parent's current flow began**,
+clamped to limits:
+
+```
+weekly   as far back as lookback_max_bars allows      (no parent)
+daily    back to where the weekly's latest structure began
+15m      back to where the daily's latest structure began
+         ... then clamped to [lookback_min_bars, lookback_max_bars] of the frame's own bars
+```
+
+- **The parent's latest structure** is the box price is in, or else the most recent one.
+  If that box sits inside a bigger one in the parent's tree, the outermost box's start is
+  used. A child should see the whole parent box it lives in.
+- **The parent is read as it was at the child's freeze point**, not as it is now. The
+  canvas is decided once per period, so it cannot jump at 15:30 when the daily bar closes.
+  `test_the_child_canvas_does_not_jump_when_the_parent_closes` pins this.
+- **The rule used is reported, never hidden.** Each frame reports one of:
+  - `root`: the frame has no parent;
+  - `flow`: back to the parent's flow, inside the limits;
+  - `raised_to_min`: the parent's flow is recent, so the minimum applies;
+  - `capped_at_max`: the parent's flow is old, so the maximum applies;
+  - `no_parent_map`: the parent had no map yet, so the maximum applies.
+- **Too little history is said, not guessed.** If a frame has fewer than
+  `lookback_min_bars` before its freeze point, it is `INSUFFICIENT_HISTORY`, and that
+  frame draws no map.
+
+| `config/params.yaml → mtfmap` | min | max |
+|---|---|---|
+| `weekly.lookback_*_bars` | 52 (a year) | 156 (three years) |
+| `daily.lookback_*_bars` | 60 (a quarter) | 250 (a year) |
+| `m15.lookback_*_bars` | 100 (four sessions) | 500 (twenty sessions) |
+
+All six are **HYPOTHESIS**. The weekly minimum means the weekly frame needs about 13 to
+14 months of data before it says anything: 52 weeks before the start of the previous
+month.
+
+---
+
+## 5. The reading: how it "thinks"
+
+`read(mtf, now)` uses only bars closed by `now`. It asks five questions in this order.
+
+1. **WHERE, weekly.** Which weekly box is current at the last weekly close, and where is
+   *today's* price against it? The answer is one of these:
+   - `INSIDE` at a position from 0 (box low) to 1 (box high);
+   - `ABOVE` or `BELOW` it by a gap;
+   - `NO_BOX`;
+   - `NO_MAP`.
+2. **WHERE, daily.** The same question for the daily box, plus the daily's flow. The flow
+   is its last accepted break (two closes beyond an edge) in its live window, and whether
+   price is still beyond that edge.
+3. **Box inside box.** Is the 15m box inside the daily box, and the daily box inside the
+   weekly box? This is checked by price, within `confluence_tol_atr` × the child frame's
+   ATR20. Time is not compared, because a weekly box began months before any 15m box.
+4. **WHAT, 15m.** The 15m side, from a closed vocabulary:
+   - `UP` / `DOWN`: the last accepted break went that way, and price is still beyond its
+     edge;
+   - `BACK_INSIDE`: price has come back through that edge;
+   - `NO_BREAK`;
+   - `NO_MAP`.
+5. **Whose floor, whose ceiling.** The ladder.
+   - **Ceilings** are the edges above price and **floors** the edges below, nearest
+     first. The two sides are never one mixed list.
+   - Each frame contributes its `ladder_per_frame` nearest distinct prices per side. Two
+     boxes of one frame at one price take one slot.
+   - Edges closer than `confluence_tol_atr × 15m ATR20` merge into one rung. A rung's
+     price is its nearest edge, and nothing chains: an edge joins a rung only within
+     tolerance of that nearest edge. When a rung spans more than one price, every edge
+     shows its own.
+   - A rung holding two or more frames is a **CONFLUENCE**.
+
+Each frame is read **at its own time**. Suppose price has left the daily box on the 15m.
+The daily box is still the daily box until a daily bar closes, and the reading reports
+both facts:
+- the daily box as it stood at the last daily close;
+- today's price ABOVE (or BELOW) it, and by how much;
+- the note *this frame has not closed a bar since*.
+
+`MtfReading.lines()` raises if any line holds a word from `FORBIDDEN`. That covers words
+such as entry, exit, stop, target, buy, sell and size. The chart page is checked the same
+way, including its hover titles.
+
+---
+
+## 6. The chart
+
+```bash
+python tools/mtfmap.py --synthetic
+python tools/mtfmap.py --symbol "NIFTY BANK" --day 2026-03-04
+python tools/mtfmap.py --symbol "NIFTY BANK" --day 2026-03-04 --at 11:45
+```
+
+The tool writes `reports/mtfmap/<symbol>_<day>_<HHMM>.html` (gitignored) and prints the
+reading. The page has no JavaScript. It has four parts:
+
+- **The scene.** The last five sessions of 15m candles, with:
+  - the weekly and daily current boxes as bands, from where each began;
+  - the 15m boxes at their real width;
+  - the 15m freeze line;
+  - on the right, a strip with every rung of the ladder at its own price, on the same
+    y-scale.
+- **Weekly and daily, each in its own time.** Each panel shows that frame's candles and
+  boxes, its freeze point, and a line at today's price. The daily panel also shows the
+  current weekly box as context.
+- **The reading.** The five questions above, then a table of each frame against today's
+  price, then the ladder as a table (the table view of the strip).
+- **How far back each frame looks.** Each frame's canvas, its limits, and the rule that
+  decided it.
+
+Colours carry the frame: weekly blue, daily orange, 15m aqua. They were validated for
+colour-blind separation in light and dark mode. Every box also carries a text tag, so
+colour is never the only cue.
+
+For real data, the tool loads a daily bar for every session (default 900 sessions). It
+loads 15m bars only for the last `m15.lookback_max_bars ÷ 25 + 4` sessions, which is all
+the 15m frame can reach.
+
+---
+
+## 7. Four bugs in shared code, found while building this
+
+Each fix is pinned by a test that fails on the old code.
+
+1. **The frontier re-adopted the oldest of two overlapping shelves** (`src/boxes/frontier.py`).
+   - When price sat in a later, tighter shelf, the frontier adopted the first known node
+     that passed the overlap test, which was the older and wider one. It then reported
+     `ACCEPTED_ABOVE` three times while price sat inside the newer shelf.
+   - `_known_match` now picks the best-fitting band (intersection over union), with ties
+     going to the most recent.
+   - **This also changes what the 5m live map adopts.** Its tests pass.
+2. **Duplicate node ids** (`src/boxes/hierarchy.py`). Parent ranges restarted at `R01`
+   while chain ranges already used it. Parent ranges now continue the chain's numbering.
+3. **Daily bars read as session gaps** (`src/domain/models.py::is_session_gap`).
+   - Every daily step crosses a night, so `migration(session_aware=True)` read every daily
+     trend as `0.0`, and `split_moves_at_sessions` cut daily chains apart.
+   - Gap logic now applies only between intraday sessions.
+4. **A partial daily bar looked closed.** See §2. The visibility rule now reads the
+   scheduled session close.
+
+---
+
+## 8. The honest ledger
+
+- **Every number in `mtfmap:` is a hypothesis**: the six lookback limits,
+  `confluence_tol_atr` and `ladder_per_frame`. They were reasoned, not measured.
+- **There is no outcome validation.** None of these has been measured:
+  - whether a CONFLUENCE rung behaves any differently from a single edge;
+  - whether "INSIDE the weekly at 0.67" says anything;
+  - whether a 15m side of `UP` is followed by anything.
+
+  The repo's own record argues for caution.
+  - The last end-to-end test of boxes found position grading *inverted*: the "best" bucket
+    was the worst. That was on the old engine (CLUSTER-RANGE-MAP.md §11).
+  - At a release, `MFE > MAE` was 46.2% on teach and 40.9% on validate. That is below a
+    coin flip, before any cost (REACTIVE-TRADER.md).
+- **The demo is synthetic.** `tools/mtfmap_synthetic.py` is a designed path with structure
+  at three scales, so the page has something to draw. It is labelled on the page and
+  measures nothing.
+- **Before any of this may touch a decision:**
+  1. Register the claim in `tools/hypothesis.py`.
+  2. Measure it on the teach split, net of costs.
+  3. If it survives, write a separate decision to let it gate.
+
+  Until then `gates_trades` stays `false`, and the loader refuses to start otherwise.
+
+---
+
+## 9. Files
+
+| file | what |
+|---|---|
+| `src/mtfmap/bars.py` | folds, visibility, the parent period |
+| `src/mtfmap/params.py` | `MtfParams` from `config/params.yaml → mtfmap`; refuses `gates_trades: true` |
+| `src/mtfmap/frame.py` | `Frame`, `MtfMap`, freeze point, flow-anchored lookback |
+| `src/mtfmap/reader.py` | `read()` → `MtfReading`: where, side, nesting, ladder, `lines()` |
+| `tools/mtfmap.py` | the chart page |
+| `tools/mtfmap_synthetic.py` | the synthetic market for the demo and the tests |
+| `tests/test_mtfmap.py` | bars, time, limits, reading, config |
+| `tests/test_livemap_quarantine.py` | no trading module imports `mtfmap`, and `mtfmap` imports none |

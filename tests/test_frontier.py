@@ -14,6 +14,7 @@ NEXT reference    = somewhere else entirely, and never a breakout point
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -21,7 +22,8 @@ import pytest
 
 from src.boxes.frontier import (
     CLOSED, CONFIRMED, LEAVING, MOVING, STRUCTURE_CANDIDATE, Frontier, run)
-from src.boxes.adaptive import overlap
+from src.boxes.adaptive import Proposal, overlap
+from src.boxes.hierarchy import Node
 from src.boxes.snapshot import SAME_NODE_OVERLAP, build_snapshot
 from src.domain.models import IST, Candle
 
@@ -339,6 +341,74 @@ def test_a_distant_new_structure_is_allowed_immediately():
 def test_overlap_guard_uses_the_shared_threshold():
     """Same constant `mapper.py` uses to decide a proposal is a box it has seen."""
     assert SAME_NODE_OVERLAP == 0.5
+
+
+# Two neighbouring high shelves, 12 points apart: the batch map holds both, overlapping.
+TWIN_SHELVES = (sit(57350, 36, 36) + ramp(57330, 57050, 14) + sit(57030, 36, 36)
+                + ramp(57050, 57150, 10) + sit(57170, 36, 36) + ramp(57150, 57050, 10)
+                + sit(57030, 36, 36) + ramp(57050, 57150, 10) + sit(57182, 36, 36))
+
+
+def _twin_shelf_day():
+    live = sit(57182, 12, 36) + ramp(57195, 57270, 8)
+    candles = make(path([round(x, 2) for x in TWIN_SHELVES + live], wick=2.0))
+    split = len(TWIN_SHELVES)
+    snap = build_snapshot(candles[:split], "NIFTY BANK")
+    return candles, split, snap
+
+
+def test_of_two_overlapping_known_shelves_the_one_price_is_in_is_adopted():
+    """`_known_match` used to return the first known node that passed the overlap
+    gate, which is the oldest one.
+
+    In this fixture the map holds 57,152-57,179 and 57,164-57,191, and price is back
+    in the later shelf. The old rule adopted the earlier shelf and armed its break at
+    57,179. It then reported `ACCEPTED_ABOVE` three times at a close of 57,200, while
+    price never left the shelf it was standing in.
+    """
+    candles, split, snap = _twin_shelf_day()
+    f = run(snap, candles[:split], candles[split:])
+
+    revisit = next(r for r in f.readings if r.interaction == "REVISIT")
+    adopted = snap.by_id(revisit.node_id)
+    rivals = [n for n in snap.structures() if n.id != adopted.id
+              and overlap((n.low, n.high), (adopted.low, adopted.high)) >= SAME_NODE_OVERLAP]
+    assert rivals, "the fixture no longer holds two overlapping shelves: it tests nothing"
+    assert all(n.end < adopted.end for n in rivals), (
+        f"adopted {adopted.id} c{adopted.start}-{adopted.end} over the later shelf "
+        f"{[(n.id, n.start, n.end) for n in rivals]}")
+
+    accepted = [r for r in f.readings if r.interaction == "ACCEPTED_ABOVE"]
+    assert accepted, "the live ramp to 57,270 leaves the shelf; acceptance must be seen"
+    first = accepted[0].index
+    assert candles[first].c > adopted.high and candles[first - 1].c > adopted.high, (
+        f"ACCEPTED_ABOVE at c{first} on closes {candles[first - 1].c}, {candles[first].c} "
+        f"— not two closes above {adopted.id}'s own high {adopted.high}")
+
+
+def test_known_match_ranks_by_band_fit_not_by_containment():
+    """Every container scores 1.0 on `overlap()`, so a wide range ties with the cluster
+    inside it. The pick is the same band, not the biggest box around it; an exact tie
+    goes to the most recent."""
+    candles, split, snap = _twin_shelf_day()
+    shelves = sorted((n for n in snap.structures() if n.low > 57100 and n.high < 57250),
+                     key=lambda n: n.end)
+    assert len(shelves) == 2
+    older, newer = shelves
+    wide = Node(id="R99", kind="range", start=older.start, end=newer.end + 5,
+                low=Decimal("57010"), high=Decimal("57200"))
+    f = Frontier(replace(snap, nodes=snap.nodes + (wide,)), candles[:split])
+
+    def ask(low: str, high: str, kind: str = "cluster"):
+        hit = f._known_match(Proposal(kind=kind, low=Decimal(low), high=Decimal(high),
+                                      window=12, score=0.5, migration=0.0))
+        return hit.id if hit else None
+
+    assert ask(str(newer.low), str(newer.high)) == newer.id      # not the range
+    assert ask(str(older.low), str(older.high)) == older.id      # not the newer twin
+    lo, hi = max(older.low, newer.low), min(older.high, newer.high)
+    assert ask(str(lo + 1), str(hi - 1)) == newer.id             # exact tie -> most recent
+    assert ask("57015", "57195", "range") == "R99"               # a range finds the range
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -480,3 +480,29 @@ decide:
     min_free_to_near_atr: null        # HYPOTHESIS — unmeasured, gate inactive
     min_zone_depth_atr: null          # HYPOTHESIS — unmeasured, gate inactive
     min_free_to_far_atr: null         # HYPOTHESIS — unmeasured, gate inactive
+
+# ─────────────────────────────────────────────────────────────────────────────
+# mtfmap — the multi-timeframe box map (src/mtfmap, MTF-MAP.md, DECISIONS.md D-032)
+#
+# OBSERVATION ONLY. Weekly and daily say where price is; 15m says what it is doing.
+# Nothing here can gate, size or time a trade. `gates_trades` must stay false: the
+# loader refuses to start otherwise.
+#
+# Every number is an UNVALIDATED HYPOTHESIS. The lookback limits were chosen from what
+# the detector needs (its widest window is 75 bars, its ATR 20 bars) and from not
+# reaching years past the structure price is in. None of them was measured.
+mtfmap:
+  gates_trades: false
+  weekly:
+    lookback_min_bars: 52        # HYPOTHESIS — a year. Fewer bars: no weekly map at all
+    lookback_max_bars: 156       # HYPOTHESIS — three years
+  daily:
+    lookback_min_bars: 60        # HYPOTHESIS — about a quarter
+    lookback_max_bars: 250       # HYPOTHESIS — about a year
+  m15:
+    lookback_min_bars: 100       # HYPOTHESIS — four sessions
+    lookback_max_bars: 500       # HYPOTHESIS — twenty sessions
+  # Edges of different timeframes closer than this × the 15m ATR20 are drawn as one
+  # rung of the ladder, and that rung is marked CONFLUENCE.
+  confluence_tol_atr: 0.5        # HYPOTHESIS
+  ladder_per_frame: 3            # HYPOTHESIS — edges per side, per timeframe

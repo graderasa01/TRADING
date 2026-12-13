@@ -212,3 +212,80 @@ def test_the_frontier_still_reads_every_candle_after_a_boundary():
     assert len(f.readings) == len(block) - split
     early = f.readings[:8]
     assert all(r.state for r in early), "the frontier went blank after the boundary"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. calendar bars — on a daily or weekly chart, every step crosses a night
+# ─────────────────────────────────────────────────────────────────────────────
+def _bar(tf: str, first: date, last: date, o: float, h: float, l: float, c: float) -> Candle:
+    return Candle("TEST", tf,
+                  datetime.combine(first, datetime.min.time(), tzinfo=IST).replace(
+                      hour=9, minute=15),
+                  datetime.combine(last, datetime.min.time(), tzinfo=IST).replace(
+                      hour=15, minute=30),
+                  D(str(o)), D(str(h)), D(str(l)), D(str(c)))
+
+
+def daily(closes, *, first_day: date = date(2025, 3, 3), wick: float = 40.0) -> list[Candle]:
+    out, prev, day = [], closes[0], first_day
+    for c in closes:
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+        out.append(_bar("1d", day, day, prev, max(prev, c) + wick, min(prev, c) - wick, c))
+        prev, day = c, day + timedelta(days=1)
+    return out
+
+
+def test_a_daily_bar_lives_on_one_date_and_a_weekly_bar_in_one_iso_week():
+    from src.domain.models import InvariantError
+
+    _bar("1d", date(2025, 3, 3), date(2025, 3, 3), 1, 2, 0, 1)
+    _bar("1w", date(2025, 3, 3), date(2025, 3, 7), 1, 2, 0, 1)
+    _bar("1w", date(2025, 3, 3), date(2025, 3, 9), 1, 2, 0, 1)      # a Sunday session
+    with pytest.raises(InvariantError, match="1d candle spans"):
+        _bar("1d", date(2025, 3, 3), date(2025, 3, 4), 1, 2, 0, 1)
+    with pytest.raises(InvariantError, match="two ISO weeks"):
+        _bar("1w", date(2025, 3, 7), date(2025, 3, 10), 1, 2, 0, 1)
+    with pytest.raises(InvariantError, match="unknown timeframe"):
+        _bar("1h", date(2025, 3, 3), date(2025, 3, 3), 1, 2, 0, 1)
+
+
+def test_calendar_bars_never_reach_the_intraday_machinery():
+    """`TF_MINUTES` is what the aggregator buckets minutes by. Calendar bars are not in
+    it, so nothing can fold 1m candles into a "1d" bucket by accident: it raises."""
+    from src.domain.models import SESSION_TIMEFRAMES, TF_MINUTES
+    from src.feed.aggregator import Aggregator
+
+    assert set(TF_MINUTES) == {"1m", "5m", "15m"}
+    assert SESSION_TIMEFRAMES.isdisjoint(TF_MINUTES)
+    one = m5([22470.0])[0]
+    minute = Candle("TEST", "1m", one.open_time, one.open_time + timedelta(minutes=1),
+                    one.o, one.h, one.l, one.c)
+    with pytest.raises(KeyError):
+        Aggregator(htf=("1d",)).on_candle(minute)
+
+
+def test_is_session_gap_is_true_only_between_intraday_sessions():
+    from src.domain.models import is_session_gap
+
+    two_days = m5(sit(22470, PER_SESSION + 2, 20))
+    last_of_day, first_of_next = two_days[PER_SESSION - 1], two_days[PER_SESSION]
+    assert is_session_gap(last_of_day, first_of_next)
+    assert not is_session_gap(two_days[0], two_days[1])
+    days = daily([50000.0, 50400.0, 50100.0])
+    assert not is_session_gap(days[0], days[1])
+
+
+def test_daily_migration_keeps_the_close_to_close_steps():
+    """On daily bars the night between two closes IS the movement measured. Dropping it
+    would leave nothing: every step crosses a date."""
+    trend = daily([50000.0 + 150 * i for i in range(12)])
+    assert migration(trend, session_aware=True) == pytest.approx(1.0)
+    assert migration(trend, session_aware=True) == migration(trend)
+
+
+def test_a_daily_chain_is_not_cut_into_gaps():
+    days = daily(sit(50000, 30, 600) + ramp(50300, 53000, 10) + sit(53200, 30, 600))
+    chain, _ = build_chain(days)
+    assert chain, "the fixture produced no chain at all"
+    assert not [ln for ln in chain if ln.kind == "gap"], "daily steps were treated as gaps"

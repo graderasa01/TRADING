@@ -214,7 +214,12 @@ def find_parent_ranges(chain: Sequence[Link], candles: Sequence[Candle], *,
     """
     idx = [i for i, ln in enumerate(chain) if ln.is_structure]
     out: list[Node] = []
-    counter = [0]
+    # The chain's own ranges are already `R01, R02, ...`. Numbering parent ranges from R01
+    # again put two different nodes under one id in the same map. That made `by_id`, the
+    # `parent` link and the live log's membership check ambiguous. It was found on a daily
+    # canvas, where chain-level ranges are common. Parent ranges now continue the sequence.
+    taken = [int(ln.id[1:]) for ln in chain if ln.id[:1] == "R" and ln.id[1:].isdigit()]
+    counter = [max(taken, default=0)]
 
     def search(lo: int, hi: int, max_bars: int | None) -> None:
         inner = [i for i in idx if lo <= i <= hi]

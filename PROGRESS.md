@@ -1,5 +1,60 @@
 # PROGRESS
 
+## 2026-12-13 — the multi-timeframe box map (observation only)
+
+**You asked for weekly, daily and 15m boxes on one chart. Each frame should build its
+boxes from where they start, freeze them, and move in its own time. Each should also have
+limits on how far back it looks, so it can see the market's flow.**
+
+```
+1048 passed · 23 failed · 1 skipped · 203 errors
+```
+
+- **The failed and errored tests are the same 226 as on the untouched checkout.** They
+  come from data files and modules missing in this checkout.
+- **42 new tests:**
+  - `test_mtfmap` 34
+  - `test_session_gap` 5
+  - `test_frontier` 2
+  - `test_livemap_quarantine` 1
+- **ruff:** no new finding under the classic rule set (`E4,E7,E9,F`).
+- **Secret scan:** clean.
+
+### Built
+
+- `src/mtfmap/`. Three frames, one detector: the same `boxes` / `frontier` /
+  `interpreter` runs on weekly, daily and 15m bars.
+  - Each frame freezes at the start of the previous parent period, and after that moves
+    only on its own closes.
+  - **Flow-anchored lookback.** A child looks back to where its parent's current flow
+    began, clamped to `mtfmap.<frame>.lookback_{min,max}_bars`.
+  - **The reader** gives, per frame, where today's price is against that frame's box.
+    It also gives the 15m side, box-inside-box nesting, and a ceilings/floors ladder
+    with CONFLUENCE rungs.
+- `tools/mtfmap.py`, the chart page, with `--synthetic` for a labelled demo.
+- `MTF-MAP.md` and D-032.
+
+### Found — four bugs in shared code, each pinned by a test that fails on the old code
+
+1. **The frontier re-adopted the oldest of two overlapping shelves.** It now picks the
+   best-fitting one: intersection over union, with ties going to the most recent. This
+   changes the 5m live map too, and its tests pass.
+2. **Duplicate node ids.** Parent ranges restarted at `R01`.
+3. **Daily bars were treated as session gaps.** Daily migration read `0.0`, and daily
+   chains were cut apart.
+4. **A partial daily bar looked closed mid-session.** This was a look-ahead. The
+   visibility rule now reads the scheduled 15:30 close.
+
+### Next
+
+- Run it on real data. The weekly frame needs about 14 months before it says anything:
+  ```bash
+  python tools/mtfmap.py --symbol "NIFTY BANK" --day 2026-03-04
+  ```
+- Nothing here is measured. Before anything uses it, register the claims (CONFLUENCE
+  rungs, nesting, the 15m side) in `tools/hypothesis.py` and measure them on the teach
+  split, net of costs.
+
 ## Session 5 — 2026-08-12 — the hypothesis pipeline
 
 **You asked for the mechanism that takes what you see on a chart, checks whether the code

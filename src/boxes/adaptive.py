@@ -30,7 +30,7 @@ from decimal import Decimal
 from itertools import accumulate
 from typing import Sequence
 
-from src.domain.models import ZERO, Candle
+from src.domain.models import ZERO, Candle, is_session_gap
 
 MIN_STEP = Decimal("0.05")
 
@@ -260,7 +260,7 @@ def migration(window: Sequence[Candle], *, session_aware: bool = False) -> float
     if len(real) < 2:
         return 0.0
     steps = [b.c - a.c for a, b in zip(real, real[1:])
-             if not (session_aware and a.session_date != b.session_date)]
+             if not (session_aware and is_session_gap(a, b))]
     walk = sum(abs(s) for s in steps)
     if walk <= ZERO:
         return 0.0

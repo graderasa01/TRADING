@@ -68,7 +68,7 @@ from decimal import Decimal
 from typing import Callable, Sequence
 
 from src.boxes.adaptive import MIN_STEP, WINDOWS, Proposal, choose, migration
-from src.domain.models import ZERO, Candle
+from src.domain.models import ZERO, Candle, is_session_gap
 
 WINDOW_MAX = max(WINDOWS)          # 75 — the microscope never reaches further than this
 BREAK_CLOSES = 2                   # structural, same rule as mapper.py
@@ -411,7 +411,7 @@ def split_moves_at_sessions(segments: Sequence[Segment],
             continue
 
         cuts = [i for i in range(seg.start + 1, seg.end + 1)
-                if candles[i].session_date != candles[i - 1].session_date]
+                if is_session_gap(candles[i - 1], candles[i])]
         if not cuts:
             out.append(seg)
             continue
