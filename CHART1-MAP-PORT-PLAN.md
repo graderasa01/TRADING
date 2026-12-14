@@ -1,6 +1,6 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-14 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 chal raha hai (chart1, nayi branch).
+**Tareekh:** 2026-12-14 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · agla T3.
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
@@ -178,7 +178,7 @@ Flattrade 1 call / s; zyada history sirf pehli baar.
 |---|---|---|
 | **T0 Local milan** ✅ | local chart1 (`local-snapshot`) padha, production line se milaya, aapke niyam (11, 12) mile | plan v4 — **ho gaya** |
 | **T1 Golden export** (TRADING) ✅ | `tools/mtfmap_golden.py` + lean check test; golden sets (2 bane, teesra asli daily ke baad) | Python tests green — **ho gaya, 21 naye tests** |
-| **T2 Boxes** | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map`, branch `claude/mtf-map-t2` | har golden snapshot ka parity green |
+| **T2 Boxes** ✅ | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map`, branch `claude/mtf-map-t2` | har golden snapshot ka parity green — **ho gaya: 28 snapshots bit-for-bit, 63 tests** |
 | **T3 Live** | frontier (micro ke bina), interpreter (core) | toot / state ka parity green |
 | **T4 MTF + soch** | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) | reading parity + look-ahead + shabd tests green |
 | **T5 Server** | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) | typecheck + tests; setting OFF = aaj ka output bilkul same |
@@ -236,5 +236,5 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | abhi nahi; T6 ke baad poochhunga |
 | 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T0 aur T1 ho gaye. T2 chal raha hai: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch
-`claude/mtf-map-t2`), har golden snapshot se bit-for-bit milaan ke saath.
+T0, T1 aur T2 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
+dono golden files ke saare 28 snapshots bit-for-bit same. Agla: T3 (live frontier + interpreter).

@@ -1,5 +1,84 @@
 # PROGRESS
 
+## 2026-12-14 — T0, plan v4, and T2: TRADING's box engine in chart1
+
+**Your other session passed on your voice note: the laptop had pushed the chart1 work, so
+start the next step. That meant T0 (read the local chart1), plan v4, then T2: the box
+engine in TypeScript, inside chart1.**
+
+TRADING:
+
+```
+59 passed   (tests/test_mtfmap_golden.py + tests/test_mtfmap.py)
+```
+
+chart1, new branch `claude/mtf-map-t2`:
+
+```
+packages/mtf-map   63 passed (28 snapshots + 4 file checks, 26 number rules, 5 candle rules)
+pnpm typecheck     green
+pnpm test          the full suite is still running
+```
+
+- **All 28 frozen maps in the two golden files rebuild bit for bit in TypeScript.** Every
+  node, price, parent, role, rotation and relation is the same, and so is every float,
+  down to the last bit.
+- **Secret scan:** clean.
+
+### Built
+
+- **T0.** I read the laptop's snapshot (`local-snapshot`, `aa9bb13`) and compared it with
+  the deployed line, `claude/box-scan-ft` (`73e0d7e`).
+- **Plan v4** (`CHART1-MAP-PORT-PLAN.md`).
+  - The rules are now yours, from chart1's `seekh/11` and `seekh/12`. My v3 rules A–G
+    are dropped.
+  - §2 maps each of your rules onto the new map.
+  - §8 lists 6 decisions, each with a default.
+- **Golden format 2** (`tools/mtfmap_golden.py`).
+  - The file now also holds each frozen map once (`snapshots`), and how its floats were
+    added (`float_sum`).
+  - The readings are byte-identical to format 1.
+  - 4 new tests:
+    - every snapshot rebuilds from its own canvas;
+    - the snapshots are exactly the ones the readings stand on;
+    - no NaN or infinity is written;
+    - the file says how its floats were added.
+- **T2, in chart1:** `packages/mtf-map`, a new package. The only existing file that
+  changes is `pnpm-lock.yaml`, by one entry.
+  - It ports `adaptive`, `structure`, `hierarchy` and `snapshot` (core).
+  - `src/num.ts` copies Python's number rules:
+    - 28-digit half-even decimals, in a private decimal.js clone (chart1's global one is
+      40-digit HALF_UP);
+    - Python 3.12's Neumaier float `sum()`;
+    - `min` / `max` keeping the first of equals;
+    - half-even `,.0f`.
+  - Nothing in chart1 uses it yet. It gets wired in at T5, behind a setting.
+
+### Found
+
+- **Each number rule matters.** Breaking a rule makes snapshot tests fail:
+
+  | Broken rule | Snapshot tests that fail |
+  |---|---|
+  | plain float sum | 24 |
+  | 40 digits | 6 |
+  | no session split | 24 |
+
+- **The goldens alone did not catch three rules:**
+  - a HALF_UP tie;
+  - `toFixed` rounding a tie up;
+  - min-by keeping the last of equals.
+
+  `test/num.test.ts` now pins all three with values Python printed. Breaking them fails
+  2, 3 and 1 tests.
+- **A golden made on Python 3.11 would differ in the last bit of its float sums.** The
+  file now says how it added them, and the TypeScript test refuses any other way.
+
+### Next
+
+- T3: the live frontier and the interpreter (core), checked against every reading.
+- Your answers to plan §8: 6 decisions. Each default holds until you say otherwise.
+
 ## 2026-12-14 — T1: the map's golden file, for the chart1 port
 
 **You asked for step T1 of `CHART1-MAP-PORT-PLAN.md`: a tool that writes down the map's
