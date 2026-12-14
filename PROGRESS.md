@@ -12,14 +12,19 @@ TRADING:
 59 passed   (tests/test_mtfmap_golden.py + tests/test_mtfmap.py)
 ```
 
-chart1, new branch `claude/mtf-map-t2`:
+chart1, new branch `claude/mtf-map-t2` (commit `c687f89`):
 
 ```
 packages/mtf-map   63 passed (28 snapshots + 4 file checks, 26 number rules, 5 candle rules)
 pnpm typecheck     green
-pnpm test          the full suite is still running
+pnpm test          1786 passed · 2 failed · 5 skipped   (164 files, 18.9 min)
 ```
 
+- **chart1's full suite: nothing new fails.**
+  - The 2 failures are the known stock-delivery NRML tests (`stock-delivery.test.ts:557`
+    and `:622`). They fail the same way on the deployed line's own run (`claude/box-scan-ft`,
+    `73e0d7e`): 1723 passed · 2 failed · 5 skipped.
+  - The 63 extra passes are the new package.
 - **All 28 frozen maps in the two golden files rebuild bit for bit in TypeScript.** Every
   node, price, parent, role, rotation and relation is the same, and so is every float,
   down to the last bit.
