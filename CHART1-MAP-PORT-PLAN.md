@@ -37,8 +37,8 @@ utna hi port hoga jitna map ka output banata hai, aur aapke rules uske upar jude
 **Naap (14 Dec, Python, synthetic market):** map ka output — har frame ke boxes (id, kind, low, high, current, parent),
 pichhla pakka toot, map status / market state / arrival, aur reader ki saari lines — 260 alag `now` par do baar banaya:
 ek baar jaisa hai, ek baar micro observer, route aur corridor band karke.
-**Nateeja:** 260 mein se 260 bilkul same — **0 farak.** Ye sirf synthetic data par hai; asli data par T1 ke goldens
-mein dobara chalega.
+**Nateeja:** 260 mein se 260 bilkul same — **0 farak.** T1 mein asli data par bhi chalaya (chart1 ki Bank Nifty 1m
+recording, 60 readings): wahan bhi **0 farak.**
 
 | Module (Python) | Statements | Jaayega? | Kyun |
 |---|---|---|---|
@@ -106,8 +106,16 @@ doori se 45%), *disha* nahi ("bada UP → top tootega" 44%, doori se 63%). Isliy
    lookback, freeze time, har box (id, kind, low, high, parent, current), toot, map status / market state / arrival,
    reader ki seedhi + nesting + SIDE + lines. Saath mein upar wala "lean" check ek test ban jaaye, taaki TRADING mein
    kabhi micro / route map ke output ko chhune lage to pata chale.
-2. **Golden sets:** TRADING ka synthetic market (W, D, 15m teeno READY); chart1 ki recorded candles
-   `tests/fixtures/recorded/kite-nifty-bank-1m-60d.json` (asli data, 15m); 2–3 asli stocks ki ~3 saal daily (W / D).
+   **✅ Ho gaya (14 Dec).** File mein input candles, params, port hone wale modules ke saare constants aur decimal
+   context bhi hai. Har reading ek line mein, to badlav ka diff padha ja sakta hai. 21 tests: same input = same bytes,
+   file ki apni candles se wahi readings, synthetic golden ka hash (map ka output badla to test fail, jaan-boojh kar),
+   lean check (teeno hisse sach mein call hote hain, phir bhi 0 farak), look-ahead, chart1 ki candle quality
+   (GAP = synthetic, LIVE_PARTIAL = mana). Tarika `MTF-MAP.md` §9 mein.
+2. **Golden sets:** TRADING ka synthetic market (W, D, 15m teeno READY) ✅; chart1 ki recorded candles
+   `tests/fixtures/recorded/kite-nifty-bank-1m-60d.json` (asli data, 15m READY; 39 din hi hain, to D aur W
+   INSUFFICIENT) ✅; 2–3 asli stocks ki daily (W / D) ⏳ — asli daily bars chahiye: chart1 ka daily cache
+   (`DAILY_KEEP = 320` kaafi hai, W ke liye bas kinare par), aur saath mein kuchh 15m bars, kyunki reading ka price
+   aakhri 15m close se aata hai. Ye T0 ke baad.
 3. **chart1 mein vitest:** wahi candles TS mein → JSON compare. ids / kinds / status / toot **exact**; prices ±1 tick.
 4. **Decimal vs float:** Python `Decimal`, chart1 `number`. Engine ke andar price integer ticks mein, saare comparisons ek
    jagah se. Golden mismatch batayega kahan zaroorat hai.
@@ -145,7 +153,7 @@ Flattrade 1 call / s; zyada history sirf pehli baar.
 | Phase | Kya | Done kab |
 |---|---|---|
 | **T0 Local milan** | local chart1 padhna: uncommitted kaam, `seekh/11`, `seekh/12`, koi naya scanner; plan update | plan v4; jahan code aur plan alag, aapse sawaal |
-| **T1 Golden export** (TRADING) | `tools/mtfmap_golden.py` + lean check test; 3 golden sets | Python tests green |
+| **T1 Golden export** (TRADING) ✅ | `tools/mtfmap_golden.py` + lean check test; 3 golden sets (2 bane, teesra asli daily ke baad) | Python tests green — **ho gaya, 21 naye tests** |
 | **T2 Boxes** | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map` | boxes ka parity green |
 | **T3 Live** | frontier (micro ke bina), interpreter (core) | toot / state ka parity green |
 | **T4 MTF + soch** | bars, frame, reader, 5 soch lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) | reading parity + look-ahead + shabd tests green |
@@ -201,4 +209,5 @@ implemented / browser-verified / pending. Pura `pnpm test` sirf cloud mein. Comm
 4. **Rule F** (Soch Naksha ko TRADING ke levels) abhi T7 mein, ya naap ke baad?
 5. **chart1 par branch + push** ki permission — abhi mere paas chart1 ka sirf read access hai.
 
-T1 (golden export) TRADING repo mein hai; woh chart1 access ke bina abhi shuru ho sakta hai.
+T1 (golden export) ho gaya, TRADING repo mein. Agla kadam T0: aapka local chart1 — uske bina T2 shuru nahi
+karunga, kyunki wahan ka uncommitted kaam mujhe dikhta nahi.

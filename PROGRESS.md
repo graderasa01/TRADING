@@ -1,5 +1,49 @@
 # PROGRESS
 
+## 2026-12-14 — T1: the map's golden file, for the chart1 port
+
+**You asked for step T1 of `CHART1-MAP-PORT-PLAN.md`: a tool that writes down the map's
+output, so chart1's TypeScript copy can be checked against it.**
+
+```
+1069 passed · 23 failed · 1 skipped · 203 errors
+```
+
+- **The failed and errored tests are the same 226 as before.** They come from data files
+  and modules missing in this checkout.
+- **21 new tests** in `tests/test_mtfmap_golden.py`.
+- **ruff:** no finding under the classic rule set (`E4,E7,E9,F`).
+- **Secret scan:** clean.
+
+### Built
+
+- `tools/mtfmap_golden.py`. Candles go in: the synthetic market, a chart1 recording, or
+  a candles JSON. The golden JSON comes out, into `reports/golden/` (gitignored).
+  - It holds everything the map decides at each moment: boxes, breaks, states, the
+    ladder, the reader's lines.
+  - It also holds the input candles, the params, the ported modules' constants and the
+    decimal context, so the TypeScript copy needs nothing else.
+  - `--lean-check` rebuilds every reading with micro, route and corridor switched off.
+- `MTF-MAP.md` §9, and T1 marked done in the plan.
+
+### Found
+
+- **Switching off what the port leaves out changes nothing.**
+  - Synthetic market: 0 of 60 readings differ.
+  - chart1's recorded Bank Nifty minutes: 0 of 60 readings differ.
+  - All three were really called (318, 26 and 60 times over 8 readings), so the check
+    is not empty.
+- **chart1's recording has only 39 sessions.** The 15m frame is READY. The daily and
+  weekly frames are INSUFFICIENT_HISTORY.
+- The map itself is unchanged. Nothing here measures a market.
+
+### Next
+
+- A golden with all three frames READY on real data needs real daily bars, from chart1's
+  daily cache.
+- T0: read the local chart1, including its uncommitted work. Then T2, the box engine in
+  TypeScript, checked against these files.
+
 ## 2026-12-13 — the multi-timeframe box map (observation only)
 
 **You asked for weekly, daily and 15m boxes on one chart. Each frame should build its

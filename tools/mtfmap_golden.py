@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""
+mtfmap_golden.py — the multi-timeframe map's output as JSON, for another
+implementation to match exactly. Step T1 of `CHART1-MAP-PORT-PLAN.md`.
+
+    python tools/mtfmap_golden.py --synthetic
+    python tools/mtfmap_golden.py --chart1 PATH/kite-nifty-bank-1m-60d.json
+    python tools/mtfmap_golden.py --candles PATH/candles.json --symbol "SBIN"
+    python tools/mtfmap_golden.py --synthetic --lean-check
+
+Writes `reports/golden/<symbol>_<last session>.json` (gitignored) unless `--out` says
+otherwise, and prints one line per reading.
+
+## Why
+
+chart1 is getting a TypeScript copy of `src/mtfmap` and of the parts of `src/boxes` and
+`src/livemap` it runs on. A copy that "looks about right" would think differently in
+ways nobody would notice. So the Python map writes down everything it decides — every
+box, every break, every rung — for a set of candles and a set of moments, and the copy
+must produce the same file. A box id or an edge that differs is a failing test there.
+
+## The file
+
+```
+format      "mtfmap-golden/1"
+params      the MtfParams the map ran with
+constants   every scalar constant of the ported modules, by module
+candles     the input, per timeframe: [open_ms, close_ms, o, h, l, c, synthetic]
+readings    one per moment ("now"), each a 15m close:
+              price, atr15, tol, side, nested, nesting
+              frames      1w, 1d, 15m: status, lookback, freeze, boxes, last_break,
+                          state, view
+              ceilings / floors   rungs, nearest first, with their edges
+              lines       the reader's own text
+```
+
+Times are epoch milliseconds (UTC); the map itself works in Asia/Kolkata. Prices and
+every other `Decimal` are strings, exactly as Python holds them. Most are exact: sums,
+differences, and means over 20 bars. A mean over fewer real bars (a synthetic bar in the
+window), `position` and `atr` can need rounding; the file records the decimal context
+that did it (`decimal`: 28 significant digits, half-even), which `decimal.js` can be set
+to. `distance_atr` is the only float, because the reader computes it as one. The file is
+written one candle and one reading per line, so a change shows up as a readable diff.
+
+## Lean check
+
+`--lean-check` builds every reading twice: as is, and with the parts the chart1 port
+leaves out switched off (the micro observer, the route and the corridor). It prints how
+many readings differ and writes nothing. Zero is the condition for leaving those parts
+behind; `tests/test_mtfmap_golden.py` keeps checking it.
+
+## Inputs
+
+- `--synthetic`: `tools/mtfmap_synthetic.py`. Not a market.
+- `--chart1`: chart1's recorded candle files, `{"series": {key: [[start_ms, end_ms, o,
+  h, l, c, quality], ...]}}`, 1m rows. chart1's quality maps as: LIVE, BACKFILL,
+  HISTORICAL → a real bar; SYNTHETIC, GAP → `synthetic` (left out of every fold, as in
+  spec 02); LIVE_PARTIAL or anything else → refused, because a forming bar must never
+  reach the map.
+- `--candles`: a file holding this format's `candles` block (a golden file works too).
+  Use it to bring daily bars from a broker. Give `1d` and `15m`: a reading's price is the
+  last 15m close, so the reader needs 15m bars. `1w` is folded from `1d` when absent.
+
+The 15m input is cut to what the readings reach: more than the 15m frame's maximum
+canvas before each freeze point, and every bar since the daily box each 15m lookback is
+anchored on. The cut changes no box, no lookback and no line of text (the test checks
+it); it only keeps the file small. Two numbers count the bars in the file and so can be
+smaller than in a run over all history: a frame's `visible_bars`, and a 15m lookback's
+`available`.
+
+**Observation only.** The map describes where price is. Nothing in this file is a
+signal, and the map has no outcome validation (D-032).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib
+import inspect
+import json
+import re
+import sys
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal, getcontext
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from tools import _console  # noqa: E402,F401
+
+import src.boxes.adaptive as _adaptive  # noqa: E402
+import src.boxes.frontier as _frontier  # noqa: E402
+import src.boxes.hierarchy as _hierarchy  # noqa: E402
+import src.boxes.snapshot as _snapshot  # noqa: E402
+import src.boxes.structure as _structure  # noqa: E402
+import src.livemap.interpreter as _interpreter  # noqa: E402
+import src.mtfmap.bars as _bars  # noqa: E402
+import src.mtfmap.frame as _frame  # noqa: E402
+import src.mtfmap.reader as _reader  # noqa: E402
+from src.domain.models import IST, Candle, to_decimal  # noqa: E402
+from src.mtfmap.bars import FRAMES, daily, fifteen_minute, visible, weekly  # noqa: E402
+from src.mtfmap.frame import Box, Break, Frame, Lookback, MtfMap, freeze_index  # noqa: E402
+from src.mtfmap.params import MtfParams  # noqa: E402
+from src.mtfmap.reader import Edge, FrameView, MtfReading, Rung, read  # noqa: E402
+
+FORMAT = "mtfmap-golden/1"
+ABOUT = ("TRADING src/mtfmap output, for the chart1 port to match exactly "
+         "(CHART1-MAP-PORT-PLAN.md, T1). Observation only: nothing here is a signal.")
+
+#: The modules the chart1 port copies. Their constants go into every file, so the port
+#: can check it runs with the same numbers.
+PORTED = (_adaptive, _structure, _hierarchy, _snapshot, _frontier, _interpreter,
+          _bars, _frame, _reader)
+
+#: Constants the ported modules import from modules the port does not copy.
+ALSO_USED = (("src.domain.models", ("TF_MINUTES", "SESSION_TIMEFRAMES")),
+             ("src.feed.replay_feed", ("SESSION_OPEN", "SESSION_LAST_CANDLE")))
+
+#: What the lean port leaves out, and the value each one returns while switched off.
+LEAN_OFF: tuple[tuple[str, Any], ...] = (
+    ("src.boxes.micro.MicroObserver.observe", None),
+    ("src.livemap.interpreter.measure_route", None),
+    ("src.livemap.interpreter.build_corridor", ()),
+)
+
+#: chart1's candle quality → is the bar real? Anything not listed is refused.
+CHART1_REAL = {"LIVE": True, "BACKFILL": True, "HISTORICAL": True,
+               "SYNTHETIC": False, "GAP": False}
+
+#: 15m bars kept before each reading's freeze point, beyond the 15m frame's maximum
+#: canvas. One bar more than the maximum already keeps every lookback rule as it is; the
+#: rest is margin.
+MARGIN_BARS = 25
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_SKIP = object()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# small conversions
+# ─────────────────────────────────────────────────────────────────────────────
+def ms(t: datetime | None) -> int | None:
+    """Epoch milliseconds, by integer arithmetic (no float rounding)."""
+    if t is None:
+        return None
+    if t.tzinfo is None:
+        raise ValueError(f"naive datetime {t}")
+    return (t - _EPOCH) // timedelta(milliseconds=1)
+
+
+def from_ms(x: int) -> datetime:
+    if not isinstance(x, int) or isinstance(x, bool):
+        raise ValueError(f"a time must be integer milliseconds, got {x!r}")
+    return (_EPOCH + timedelta(milliseconds=x)).astimezone(IST)
+
+
+def dec(x: Decimal | None) -> str | None:
+    return None if x is None else str(x)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# inputs
+# ─────────────────────────────────────────────────────────────────────────────
+def synthetic_bars() -> tuple[str, dict[str, list[Candle]]]:
+    from tools.mtfmap_synthetic import SYMBOL, synthetic_15m
+
+    m15 = synthetic_15m()
+    d = daily(m15)
+    return SYMBOL, {"1w": weekly(d), "1d": d, "15m": m15}
+
+
+def chart1_minutes(path: Path, series: str) -> tuple[str, list[Candle]]:
+    """1m candles from one series of a chart1 recorded file."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    have = raw.get("series") or {}
+    if series not in have:
+        raise ValueError(f"{path.name}: no series {series!r}; it has {sorted(have)}")
+    name, _, tf = series.rpartition("|")
+    if tf != "1m":
+        raise ValueError(f"{series!r}: only 1m series can be folded into the map's bars")
+    symbol = name.rsplit(":", 1)[-1]
+    out: list[Candle] = []
+    for row in have[series]:
+        start, end, o, h, low, c, quality = row
+        real = CHART1_REAL.get(quality)
+        if real is None:
+            raise ValueError(f"{series} {start}: quality {quality!r} is not a closed bar; "
+                             "a forming or unknown bar must never reach the map")
+        out.append(Candle(symbol, "1m", from_ms(start), from_ms(end), to_decimal(o),
+                          to_decimal(h), to_decimal(low), to_decimal(c),
+                          synthetic=not real))
+    return symbol, out
+
+
+def bars_from_minutes(m1: Sequence[Candle]) -> dict[str, list[Candle]]:
+    d = daily(m1)
+    return {"1w": weekly(d), "1d": d, "15m": fifteen_minute(m1)}
+
+
+def candles_to_json(bars: Mapping[str, Sequence[Candle]]) -> dict[str, list[list[Any]]]:
+    return {tf: [[ms(k.open_time), ms(k.close_time), str(k.o), str(k.h), str(k.l),
+                  str(k.c), k.synthetic] for k in bars.get(tf, ())]
+            for tf in FRAMES}
+
+
+def candles_from_json(block: Mapping[str, Any], symbol: str) -> dict[str, list[Candle]]:
+    """The inverse of `candles_to_json`. Prices may be strings or JSON numbers."""
+    out: dict[str, list[Candle]] = {}
+    for tf in FRAMES:
+        rows = block.get(tf) or []
+        out[tf] = [Candle(symbol, tf, from_ms(a), from_ms(b), to_decimal(o), to_decimal(h),
+                          to_decimal(low), to_decimal(c), synthetic=bool(s))
+                   for a, b, o, h, low, c, s in rows]
+    if out["1d"] and not out["1w"]:
+        out["1w"] = weekly(out["1d"])
+    return out
+
+
+def pick_nows(m15: Sequence[Candle], sessions: int, days: int) -> list[datetime]:
+    """Every real 15m close of the last `sessions` sessions, after the last close of
+    each of the `days` sessions before them. Oldest first."""
+    if sessions < 0 or days < 0:
+        raise ValueError("sessions and days must not be negative")
+    by_day: dict[date, list[Candle]] = {}
+    for k in m15:
+        if not k.synthetic:
+            by_day.setdefault(k.session_date, []).append(k)
+    order = sorted(by_day)
+    n = len(order)
+    recent = order[max(0, n - sessions):] if sessions else []
+    earlier = order[max(0, n - len(recent) - days):n - len(recent)]
+    nows = [by_day[d][-1].close_time for d in earlier]
+    for d in recent:
+        nows += [k.close_time for k in by_day[d]]
+    if not nows:
+        raise ValueError("no 15m close to read at")
+    return nows
+
+
+def trim_15m(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[datetime],
+             params: MtfParams) -> dict[str, list[Candle]]:
+    """Drop the 15m bars no reading reaches. For every `now` this keeps more than the
+    15m frame's maximum canvas before its freeze point, and every bar since the start
+    of the daily box its lookback is anchored on, from the start of a session. So no
+    canvas, no lookback and no line of text changes. Daily and weekly bars stay whole."""
+    m15 = sorted(bars["15m"], key=lambda k: k.open_time)
+    whole = MtfMap(bars, symbol, params)
+    keep = params.m15.lookback_max_bars + MARGIN_BARS
+    start: datetime | None = None
+    for now in nows:
+        vis = visible(m15, now)
+        at = freeze_index(vis)
+        if at is None:
+            return {tf: list(bars[tf]) for tf in FRAMES}
+        here = vis[max(0, at - keep)].open_time
+        anchor = whole.frame("1d", vis[at].open_time).flow_anchor()
+        if anchor is not None:
+            here = min(here, anchor.start)
+        start = here if start is None else min(start, here)
+    if start is None:
+        return {tf: list(bars[tf]) for tf in FRAMES}
+    day = start.astimezone(IST).date()
+    return {"1w": list(bars["1w"]), "1d": list(bars["1d"]),
+            "15m": [k for k in m15 if k.session_date >= day]}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# the map's output
+# ─────────────────────────────────────────────────────────────────────────────
+def box_json(b: Box) -> dict[str, Any]:
+    return {"id": b.id, "kind": b.kind, "low": dec(b.low), "high": dec(b.high),
+            "start_ms": ms(b.start), "end_ms": ms(b.end), "current": b.current,
+            "parent": b.parent}
+
+
+def break_json(b: Break | None) -> dict[str, Any] | None:
+    if b is None:
+        return None
+    return {"direction": b.direction, "box": b.box_id, "edge": dec(b.edge),
+            "at_ms": ms(b.at)}
+
+
+def lookback_json(lb: Lookback | None) -> dict[str, Any] | None:
+    if lb is None:
+        return None
+    return {"bars": lb.bars, "rule": lb.rule, "min": lb.limit_min, "max": lb.limit_max,
+            "available": lb.available, "wanted": lb.wanted, "anchor": lb.anchor,
+            "anchor_ms": ms(lb.anchor_time)}
+
+
+def edge_json(e: Edge) -> dict[str, Any]:
+    return {"tf": e.tf, "box": e.box_id, "kind": e.kind, "side": e.side,
+            "price": dec(e.price), "current": e.current}
+
+
+def rung_json(r: Rung) -> dict[str, Any]:
+    return {"price": dec(r.price), "low": dec(r.low), "high": dec(r.high),
+            "distance": dec(r.distance), "distance_atr": r.distance_atr,
+            "frames": list(r.frames), "confluence": r.confluence,
+            "edges": [edge_json(e) for e in r.edges]}
+
+
+def frame_json(f: Frame, v: FrameView) -> dict[str, Any]:
+    st = f.state
+    return {
+        "tf": f.tf, "status": f.status, "note": f.note,
+        "visible_bars": len(f.visible), "canvas_bars": len(f.canvas),
+        "live_bars": len(f.live), "as_of_ms": ms(v.as_of), "freeze_ms": ms(f.freeze_time),
+        "lookback": lookback_json(f.lookback),
+        "boxes": [box_json(b) for b in f.boxes()],
+        "last_break": break_json(f.last_break()),
+        "state": None if st is None else {
+            "status": st.status, "market_state": st.market_state,
+            "arrival": st.arrival.describe(), "atr": dec(st.atr)},
+        "view": {"where": v.where, "box": v.box.id if v.box else None,
+                 "gap": dec(v.gap), "position": dec(v.position), "holding": v.holding},
+    }
+
+
+def reading_json(mtf: MtfMap, r: MtfReading) -> dict[str, Any]:
+    return {
+        "now_ms": ms(r.now), "now": r.now.astimezone(IST).isoformat(),
+        "price": dec(r.price), "atr15": dec(r.atr15), "tol": dec(r.tol),
+        "side": r.side, "nested": r.nested, "nesting": list(r.nesting),
+        "frames": [frame_json(mtf.frame(v.tf, r.now), v) for v in r.frames],
+        "ceilings": [rung_json(x) for x in r.ceilings],
+        "floors": [rung_json(x) for x in r.floors],
+        "lines": r.lines(),
+    }
+
+
+def readings(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[datetime],
+             params: MtfParams) -> list[dict[str, Any]]:
+    """One fresh map, read at every `now`. Fresh, so nothing is shared with a run that
+    had different code switched on."""
+    mtf = MtfMap(bars, symbol, params)
+    return [reading_json(mtf, read(mtf, now)) for now in nows]
+
+
+def params_json(p: MtfParams) -> dict[str, Any]:
+    return {"weekly": [p.weekly.lookback_min_bars, p.weekly.lookback_max_bars],
+            "daily": [p.daily.lookback_min_bars, p.daily.lookback_max_bars],
+            "m15": [p.m15.lookback_min_bars, p.m15.lookback_max_bars],
+            "confluence_tol_atr": str(p.confluence_tol_atr),
+            "ladder_per_frame": p.ladder_per_frame}
+
+
+def _const_json(value: Any) -> Any:
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    if isinstance(value, time):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, tuple | list):
+        items = [_const_json(v) for v in value]
+        return _SKIP if any(i is _SKIP for i in items) else items
+    if isinstance(value, frozenset | set):
+        items = [_const_json(v) for v in value]
+        return _SKIP if any(i is _SKIP for i in items) else sorted(items, key=str)
+    if isinstance(value, dict) and all(isinstance(k, str) for k in value):
+        items = {k: _const_json(v) for k, v in sorted(value.items())}
+        return _SKIP if any(i is _SKIP for i in items.values()) else items
+    return _SKIP
+
+
+def constants() -> dict[str, dict[str, Any]]:
+    """Every constant (an UPPER_CASE name assigned at the top of the module) each
+    ported module defines, when it can be written as JSON. Imported names are listed
+    under the module that defines them, if that one is ported."""
+    out: dict[str, dict[str, Any]] = {}
+    for mod in PORTED:
+        own = set(re.findall(r"^([A-Z][A-Z0-9_]*)\s*(?::[^=\n]*)?=", inspect.getsource(mod),
+                             flags=re.MULTILINE))
+        here = {name: _const_json(value) for name, value in vars(mod).items()
+                if name in own}
+        out[mod.__name__] = {k: v for k, v in sorted(here.items()) if v is not _SKIP}
+    for modname, names in ALSO_USED:
+        mod = importlib.import_module(modname)
+        out[modname] = {n: _const_json(getattr(mod, n)) for n in names}
+    return out
+
+
+def golden(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[datetime], *,
+           source: str, params: MtfParams | None = None, synthetic: bool = False,
+           made_with: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    params = params or MtfParams()
+    return {
+        "format": FORMAT, "about": ABOUT, "symbol": symbol, "source": source,
+        "synthetic": synthetic, "made_with": dict(made_with or {}),
+        "tz": "Asia/Kolkata",
+        "decimal": {"prec": getcontext().prec, "rounding": getcontext().rounding},
+        "params": params_json(params), "constants": constants(),
+        "candles": candles_to_json(bars),
+        "readings": readings(symbol, bars, nows, params),
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# lean check
+# ─────────────────────────────────────────────────────────────────────────────
+@contextmanager
+def lean_parts_off() -> Iterator[dict[str, mock.MagicMock]]:
+    """The micro observer, the route and the corridor, switched off for the block.
+    Yields the stand-ins by name, so a caller can see each one was really called."""
+    with ExitStack() as stack:
+        yield {target: stack.enter_context(mock.patch(target, return_value=value))
+               for target, value in LEAN_OFF}
+
+
+def lean_check(symbol: str, bars: Mapping[str, Sequence[Candle]],
+               nows: Sequence[datetime], params: MtfParams | None = None,
+               full: Sequence[dict[str, Any]] | None = None) -> list[int]:
+    """Indices of the readings that change when the lean parts are off. Empty = none.
+
+    Raises if a part was never called: then switching it off proved nothing, and
+    `LEAN_OFF` names something the map no longer uses."""
+    params = params or MtfParams()
+    full = list(full) if full is not None else readings(symbol, bars, nows, params)
+    with lean_parts_off() as stand_ins:
+        lean = readings(symbol, bars, nows, params)
+    idle = [t for t, m in stand_ins.items() if not m.called]
+    if idle:
+        raise AssertionError(f"switched off but never called, so the check proves "
+                             f"nothing: {idle}")
+    return [i for i, (a, b) in enumerate(zip(full, lean, strict=True)) if a != b]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# writing
+# ─────────────────────────────────────────────────────────────────────────────
+def _one(x: Any) -> str:
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+
+
+def dumps(g: Mapping[str, Any]) -> str:
+    """The file: one key per line at the top, one candle and one reading per line."""
+    head = [f" {json.dumps(k)}: {_one(v)}" for k, v in g.items()
+            if k not in ("candles", "readings")]
+    series = []
+    for tf, rows in g["candles"].items():
+        body = ",\n".join(f"   {_one(r)}" for r in rows)
+        series.append(f"  {json.dumps(tf)}: [\n{body}\n  ]" if rows else
+                      f"  {json.dumps(tf)}: []")
+    reads = ",\n".join(f"  {_one(r)}" for r in g["readings"])
+    text = ("{\n" + ",\n".join(head) + ",\n"
+            ' "candles": {\n' + ",\n".join(series) + "\n },\n"
+            ' "readings": [\n' + reads + "\n ]\n}\n")
+    if json.loads(text) != g:
+        raise AssertionError("the written file does not read back as the golden")
+    return text
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _summary(r: Mapping[str, Any]) -> str:
+    st = " ".join(f"{f['tf']} {f['status'].split('_')[0]}" for f in r["frames"])
+    return (f"{r['now'][:16].replace('T', ' ')}  price {r['price']:>10}  side "
+            f"{r['side']:<11} {st}  floors {len(r['floors'])} ceilings {len(r['ceilings'])}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--synthetic", action="store_true",
+                     help="the SYNTHETIC market in tools/mtfmap_synthetic.py")
+    src.add_argument("--chart1", type=Path, metavar="PATH",
+                     help="a chart1 recorded candle file (1m rows)")
+    src.add_argument("--candles", type=Path, metavar="PATH",
+                     help="a file holding a `candles` block (a golden file works)")
+    ap.add_argument("--series", default="KITE:NSE:NIFTY BANK|1m",
+                    help="with --chart1: the series key (default %(default)s)")
+    ap.add_argument("--symbol", help="with --candles: the symbol (default: the file's)")
+    ap.add_argument("--sessions", type=int, default=2,
+                    help="read every 15m close of the last N sessions (default %(default)s)")
+    ap.add_argument("--days", type=int, default=10,
+                    help="and the last close of each of the N sessions before them "
+                         "(default %(default)s)")
+    ap.add_argument("--out", type=Path, help="output path (default reports/golden/...)")
+    ap.add_argument("--lean-check", action="store_true",
+                    help="build every reading twice, the second time with micro, route and "
+                         "corridor off; print how many differ; write nothing")
+    args = ap.parse_args(argv)
+
+    from src.config.loader import load_config
+
+    params = MtfParams.from_config(load_config(strict=False))
+    if args.synthetic:
+        symbol, bars = synthetic_bars()
+        source = "synthetic: tools/mtfmap_synthetic.py (not a market)"
+    elif args.chart1:
+        symbol, m1 = chart1_minutes(args.chart1, args.series)
+        bars = bars_from_minutes(m1)
+        source = f"chart1 recorded file {args.chart1.name}, series {args.series}"
+    else:
+        raw = json.loads(args.candles.read_text(encoding="utf-8"))
+        block = raw.get("candles", raw)
+        symbol = args.symbol or raw.get("symbol") or "CANDLES"
+        bars = candles_from_json(block, symbol)
+        source = f"candles file {args.candles.name}"
+    nows = pick_nows(bars["15m"], args.sessions, args.days)
+    bars = trim_15m(symbol, bars, nows, params)
+
+    if args.lean_check:
+        diff = lean_check(symbol, bars, nows, params)
+        print(f"{len(nows)} readings compared with micro, route and corridor off; "
+              f"different: {len(diff)}")
+        for i in diff[:5]:
+            print(f"  differs at {nows[i]:%Y-%m-%d %H:%M}")
+        return 1 if diff else 0
+
+    g = golden(symbol, bars, nows, source=source, params=params,
+               synthetic=bool(args.synthetic),
+               made_with={"sessions": args.sessions, "days": args.days})
+    for r in g["readings"]:
+        print(_summary(r))
+    text = dumps(g)
+    last = nows[-1].astimezone(IST)
+    out = args.out or (REPO_ROOT / "reports" / "golden" /
+                       f"{symbol.replace(' ', '_')}_{last:%Y-%m-%d}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(f"\nwrote {out}  ({len(g['readings'])} readings, {len(text) // 1024} KiB, "
+          f"sha256 {digest(text)[:16]})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

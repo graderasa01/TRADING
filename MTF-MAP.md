@@ -255,7 +255,56 @@ Each fix is pinned by a test that fails on the old code.
 
 ---
 
-## 9. Files
+## 9. The golden file: the map as a test for its copy
+
+chart1 is getting a TypeScript copy of this map (`CHART1-MAP-PORT-PLAN.md`). A copy that
+"looks about right" would think differently in ways nobody would notice. So
+`tools/mtfmap_golden.py` writes down everything the map decides, for a set of candles and
+a set of moments, and the copy must write the same file.
+
+```bash
+python tools/mtfmap_golden.py --synthetic
+python tools/mtfmap_golden.py --chart1 PATH/kite-nifty-bank-1m-60d.json
+python tools/mtfmap_golden.py --candles FILE.json    # a `candles` block: 1d and 15m, 1w optional
+python tools/mtfmap_golden.py --synthetic --lean-check
+```
+
+- **In the file:**
+  - the input candles;
+  - for each moment, per frame: status, lookback, freeze point, every box (id, kind, low,
+    high, start, end, parent, current), the last accepted break, the map state, and
+    today's price against the frame's box;
+  - the ladder with every edge, and the reader's lines;
+  - the params, every constant of the ported modules, and the decimal context.
+- **Moments:** every 15m close of the last 2 sessions, and the last close of the 10
+  sessions before them (`--sessions`, `--days`).
+- **Where:** `reports/golden/`, which is gitignored. Market data is not committed. The
+  synthetic file is rebuilt by the command above.
+- **Drift:** `tests/test_mtfmap_golden.py` pins the hash of a small synthetic golden. If
+  the map's output changes, that test fails on purpose. Then regenerate the goldens, give
+  them to the chart1 port, and update the hash.
+- **Lean check:** the port leaves out the micro observer, the route and the corridor.
+  Switching those three off changed nothing: 0 of 60 readings on the synthetic market, and
+  0 of 60 on chart1's recorded Bank Nifty minutes. The test keeps checking it. It also
+  fails if one of the three stops being called, because then switching it off would prove
+  nothing.
+
+First run, 14 Dec 2026:
+
+| set | readings | W | D | 15m | size |
+|---|---|---|---|---|---|
+| synthetic | 60 | READY | READY | READY | 952 KiB |
+| chart1 Bank Nifty, 39 sessions of 1m | 60 | INSUFFICIENT | INSUFFICIENT | READY | 434 KiB |
+
+The Bank Nifty recording is too short for the daily frame (60 bars before its freeze
+point) and the weekly frame (52). A set with all three frames READY on real data needs
+real daily bars. chart1's daily cache (`DAILY_KEEP = 320`) holds enough, though only just
+for the weekly frame. It also needs some 15m bars, because a reading's price is the last
+15m close: the reader does not run without one.
+
+---
+
+## 10. Files
 
 | file | what |
 |---|---|
@@ -266,4 +315,6 @@ Each fix is pinned by a test that fails on the old code.
 | `tools/mtfmap.py` | the chart page |
 | `tools/mtfmap_synthetic.py` | the synthetic market for the demo and the tests |
 | `tests/test_mtfmap.py` | bars, time, limits, reading, config |
+| `tools/mtfmap_golden.py` | the golden file for the chart1 port (§9) |
+| `tests/test_mtfmap_golden.py` | the file, drift, lean check, time, chart1's inputs |
 | `tests/test_livemap_quarantine.py` | no trading module imports `mtfmap`, and `mtfmap` imports none |

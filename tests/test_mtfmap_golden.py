@@ -1,0 +1,309 @@
+"""
+The map's golden file — `tools/mtfmap_golden.py`, step T1 of `CHART1-MAP-PORT-PLAN.md`.
+
+chart1 gets a TypeScript copy of the map, and passes only if it writes the same file.
+So the file itself must be trustworthy. The tests pin five things:
+
+```
+1. the file    the same input gives the same bytes; it reads back as written; its own
+               candles rebuild its own readings
+2. drift       the synthetic golden's hash: any change to the map's output is a
+               deliberate one, and the chart1 port is told
+3. lean        switching off micro, route and corridor (left out of the port)
+               changes nothing, and each of them really was called
+4. time        a reading from data cut off at `now` is the reading from all the data;
+               the 15m cut that keeps the file small changes nothing either
+5. inputs      chart1's candle quality: a gap is synthetic, a forming bar is refused
+```
+
+Everything runs on the SYNTHETIC market in `tools/mtfmap_synthetic.py`. It is not Bank
+Nifty and nothing here measures a market.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from src.domain.models import IST, Candle
+from src.mtfmap.bars import FRAMES, daily, weekly
+from src.mtfmap.frame import MtfMap
+from src.mtfmap.params import MtfParams
+from src.mtfmap.reader import read
+from tools import mtfmap_golden as G
+
+#: The synthetic golden over `NOWS` (below), as `dumps()` writes it. When the map's
+#: output changes on purpose, regenerate the goldens for chart1 and update this. See
+#: `test_the_synthetic_golden_has_not_drifted`.
+GOLDEN_SHA256 = "3e157d4ee4aeced48dae88d8a25397feaf875d6d5d4d93871ad7d6adc8638a21"
+
+
+@pytest.fixture(scope="module")
+def synthetic():
+    return G.synthetic_bars()
+
+
+@pytest.fixture(scope="module")
+def nows(synthetic):
+    """Three session closes, then five moments of the last session: 8 readings."""
+    _, bars = synthetic
+    every = G.pick_nows(bars["15m"], sessions=1, days=3)
+    return every[:3] + every[3::6]
+
+
+@pytest.fixture(scope="module")
+def cut(synthetic, nows):
+    symbol, bars = synthetic
+    return G.trim_15m(symbol, bars, nows, MtfParams())
+
+
+@pytest.fixture(scope="module")
+def golden(synthetic, nows, cut):
+    symbol, _ = synthetic
+    return G.golden(symbol, cut, nows, source="synthetic: tests/test_mtfmap_golden.py",
+                    synthetic=True)
+
+
+def strip_counts(readings: list[dict]) -> list[dict]:
+    """The two numbers that count the bars in the file (see the tool's docstring)."""
+    out = json.loads(json.dumps(readings))
+    for r in out:
+        for f in r["frames"]:
+            f.pop("visible_bars")
+            if f["tf"] == "15m" and f["lookback"] is not None:
+                f["lookback"].pop("available")
+    return out
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. the file
+# ─────────────────────────────────────────────────────────────────────────────
+def test_the_same_input_gives_the_same_bytes(synthetic, nows, cut, golden):
+    symbol, _ = synthetic
+    again = G.golden(symbol, cut, nows, source="synthetic: tests/test_mtfmap_golden.py",
+                     synthetic=True)
+    assert G.dumps(again) == G.dumps(golden)
+
+
+def test_the_file_reads_back_as_written_one_reading_per_line(golden):
+    text = G.dumps(golden)
+    assert json.loads(text) == golden
+    lines = text.splitlines()
+    reading_lines = [x for x in lines if x.startswith('  {"now_ms":')]
+    assert len(reading_lines) == len(golden["readings"])
+    for x in reading_lines:
+        json.loads(x.rstrip(","))
+
+
+def test_the_files_own_candles_rebuild_its_readings(golden):
+    """The port gets nothing but the file. Strings back to Decimals and milliseconds
+    back to times must give the map exactly the input it had."""
+    g = json.loads(G.dumps(golden))
+    bars = G.candles_from_json(g["candles"], g["symbol"])
+    nows = [G.from_ms(r["now_ms"]) for r in g["readings"]]
+    assert G.readings(g["symbol"], bars, nows, MtfParams()) == g["readings"]
+
+
+def test_candles_survive_the_round_trip(cut):
+    back = G.candles_from_json(json.loads(json.dumps(G.candles_to_json(cut))),
+                               cut["15m"][0].symbol)
+    for tf in FRAMES:
+        assert back[tf] == list(cut[tf])
+        assert all(k.open_time.utcoffset() == timedelta(hours=5, minutes=30)
+                   for k in back[tf])
+
+
+def test_weekly_bars_are_folded_when_the_file_has_none(cut):
+    block = G.candles_to_json(cut)
+    block["1w"] = []
+    back = G.candles_from_json(block, "X")
+    assert back["1w"] == weekly(back["1d"])
+
+
+def test_every_reading_holds_all_three_frames_and_both_sides(golden):
+    assert golden["format"] == G.FORMAT
+    for r in golden["readings"]:
+        assert [f["tf"] for f in r["frames"]] == list(FRAMES)
+        price = Decimal(r["price"])
+        assert all(Decimal(x["price"]) > price for x in r["ceilings"])
+        assert all(Decimal(x["price"]) <= price for x in r["floors"])
+        for f in r["frames"]:
+            ids = [b["id"] for b in f["boxes"]]
+            assert len(ids) == len(set(ids)), f"{f['tf']} repeats a box id"
+            assert sum(b["current"] for b in f["boxes"]) <= 1
+
+
+def test_the_constants_the_port_must_share_are_written(golden):
+    c = golden["constants"]
+    assert c["src.boxes.structure"]["BREAK_CLOSES"] == 2
+    assert c["src.boxes.structure"]["ATR_BARS"] == 20
+    assert c["src.boxes.adaptive"]["MIN_STEP"] == "0.05"
+    assert c["src.boxes.adaptive"]["WINDOWS"][0] == 8
+    assert c["src.mtfmap.bars"]["PARENT"] == {"1w": None, "1d": "1w", "15m": "1d"}
+    assert c["src.feed.replay_feed"]["SESSION_LAST_CANDLE"] == "15:29:00"
+    assert golden["decimal"] == {"prec": 28, "rounding": "ROUND_HALF_EVEN"}
+    assert golden["params"]["m15"] == [100, 500]
+
+
+def test_pick_nows_takes_session_closes_then_every_close_of_the_last_sessions(synthetic):
+    _, bars = synthetic
+    m15 = bars["15m"]
+    nows = G.pick_nows(m15, sessions=2, days=3)
+    days = sorted({k.session_date for k in m15})
+    assert len(nows) == 3 + 2 * 25
+    assert nows == sorted(nows)
+    assert [n.date() for n in nows[:3]] == days[-5:-2]
+    assert all((n.hour, n.minute) == (15, 30) for n in nows[:3])
+    assert {n.date() for n in nows[3:]} == set(days[-2:])
+    with pytest.raises(ValueError):
+        G.pick_nows(m15, sessions=-1, days=0)
+    with pytest.raises(ValueError):
+        G.pick_nows([], sessions=1, days=1)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. drift
+# ─────────────────────────────────────────────────────────────────────────────
+def test_the_synthetic_golden_has_not_drifted(golden):
+    """The chart1 port is tested against these files. If the map's output changes and
+    the files don't, the port goes on matching a map that no longer exists.
+
+    A failure here is not a bug by itself. If the change was meant: run the tool before
+    and after (`python tools/mtfmap_golden.py --synthetic`, and `--chart1 ...`), read
+    the diff (one reading per line), give the new files to the chart1 port, and put the
+    new hash in `GOLDEN_SHA256`."""
+    assert G.digest(G.dumps(golden)) == GOLDEN_SHA256, (
+        "the map's output changed; see this test's docstring")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. lean
+# ─────────────────────────────────────────────────────────────────────────────
+def test_switching_off_what_the_port_leaves_out_changes_nothing(synthetic, nows, cut,
+                                                                golden):
+    symbol, _ = synthetic
+    assert G.lean_check(symbol, cut, nows, MtfParams(), full=golden["readings"]) == []
+
+
+def test_the_lean_check_fails_loudly_if_a_part_is_never_called(synthetic, nows, cut,
+                                                               monkeypatch):
+    symbol, _ = synthetic
+    monkeypatch.setattr(G, "LEAN_OFF", G.LEAN_OFF + (("src.boxes.micro.MicroView", None),))
+    with pytest.raises(AssertionError, match="never called"):
+        G.lean_check(symbol, cut, nows[:1], MtfParams())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 4. time
+# ─────────────────────────────────────────────────────────────────────────────
+def test_a_reading_is_the_same_from_data_cut_off_at_now(synthetic, nows):
+    """Mid-session: today's daily bar and this week's weekly bar exist in the full data
+    but must not be read. Built from 15m bars cut at `now`, they are partial."""
+    symbol, bars = synthetic
+    now = nows[5]
+    m15 = [k for k in bars["15m"] if k.close_time <= now]
+    d = daily(m15)
+    short = {"1w": weekly(d), "1d": d, "15m": m15}
+    full_map, short_map = MtfMap(bars, symbol), MtfMap(short, symbol)
+    assert (G.reading_json(short_map, read(short_map, now))
+            == G.reading_json(full_map, read(full_map, now)))
+
+
+def test_the_15m_cut_changes_no_box_no_lookback_and_no_line(synthetic, nows, cut):
+    symbol, bars = synthetic
+    assert len(cut["15m"]) < len(bars["15m"]), "nothing was cut: the test proves nothing"
+    assert cut["1d"] == list(bars["1d"]) and cut["1w"] == list(bars["1w"])
+    some = [nows[0], nows[-1]]
+    whole = G.readings(symbol, bars, some, MtfParams())
+    part = G.readings(symbol, cut, some, MtfParams())
+    assert strip_counts(part) == strip_counts(whole)
+
+
+def test_the_cut_starts_at_a_session_open(cut):
+    first = cut["15m"][0]
+    assert (first.open_time.hour, first.open_time.minute) == (9, 15)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. inputs
+# ─────────────────────────────────────────────────────────────────────────────
+def chart1_file(tmp_path, rows, key="KITE:NSE:NIFTY BANK|1m"):
+    path = tmp_path / "recorded.json"
+    path.write_text(json.dumps({"note": "test", "sessions": [], "series": {key: rows}}),
+                    encoding="utf-8")
+    return path
+
+
+def minute_rows(qualities: list[str]) -> list[list]:
+    start = datetime(2026, 10, 26, 9, 15, tzinfo=IST)
+    out = []
+    for i, q in enumerate(qualities):
+        t = start + timedelta(minutes=i)
+        a = G.ms(t)
+        out.append([a, a + 60_000, 54000.5 + i, 54010.25 + i, 53990 + i, 54005.05 + i, q])
+    return out
+
+
+def test_chart1_rows_keep_their_prices_and_times(tmp_path):
+    path = chart1_file(tmp_path, minute_rows(["BACKFILL", "LIVE", "HISTORICAL"]))
+    symbol, m1 = G.chart1_minutes(path, "KITE:NSE:NIFTY BANK|1m")
+    assert symbol == "NIFTY BANK"
+    first = m1[0]
+    assert isinstance(first, Candle) and first.tf == "1m"
+    assert first.open_time == datetime(2026, 10, 26, 9, 15, tzinfo=IST)
+    assert first.close_time - first.open_time == timedelta(minutes=1)
+    assert (first.o, first.h, first.l, first.c) == (
+        Decimal("54000.5"), Decimal("54010.25"), Decimal("53990"), Decimal("54005.05"))
+    assert not any(k.synthetic for k in m1)
+
+
+def test_a_chart1_gap_or_synthetic_bar_is_synthetic_here(tmp_path):
+    path = chart1_file(tmp_path, minute_rows(["BACKFILL", "GAP", "SYNTHETIC"]))
+    _, m1 = G.chart1_minutes(path, "KITE:NSE:NIFTY BANK|1m")
+    assert [k.synthetic for k in m1] == [False, True, True]
+
+
+@pytest.mark.parametrize("quality", ["LIVE_PARTIAL", "WHATEVER"])
+def test_a_forming_or_unknown_chart1_bar_is_refused(tmp_path, quality):
+    path = chart1_file(tmp_path, minute_rows(["BACKFILL", quality]))
+    with pytest.raises(ValueError, match="never reach the map"):
+        G.chart1_minutes(path, "KITE:NSE:NIFTY BANK|1m")
+
+
+def test_a_missing_or_non_minute_chart1_series_is_refused(tmp_path):
+    path = chart1_file(tmp_path, minute_rows(["BACKFILL"]), key="KITE:NSE:NIFTY BANK|5m")
+    with pytest.raises(ValueError, match="no series"):
+        G.chart1_minutes(path, "KITE:NSE:NIFTY BANK|1m")
+    with pytest.raises(ValueError, match="only 1m"):
+        G.chart1_minutes(path, "KITE:NSE:NIFTY BANK|5m")
+
+
+def test_times_are_whole_milliseconds_and_never_naive():
+    t = datetime(2026, 10, 26, 9, 15, tzinfo=IST)
+    assert G.from_ms(G.ms(t)) == t
+    with pytest.raises(ValueError):
+        G.ms(datetime(2026, 10, 26, 9, 15))
+    with pytest.raises(ValueError):
+        G.from_ms(1.5)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# the command line
+# ─────────────────────────────────────────────────────────────────────────────
+def test_the_command_line_writes_a_file_that_rebuilds_itself(tmp_path, capsys):
+    first = tmp_path / "a.json"
+    assert G.main(["--synthetic", "--sessions", "0", "--days", "2",
+                   "--out", str(first)]) == 0
+    g = json.loads(first.read_text(encoding="utf-8"))
+    assert g["format"] == G.FORMAT and g["synthetic"] is True
+    assert len(g["readings"]) == 2
+    second = tmp_path / "b.json"
+    assert G.main(["--candles", str(first), "--sessions", "0", "--days", "2",
+                   "--out", str(second)]) == 0
+    assert json.loads(second.read_text(encoding="utf-8"))["readings"] == g["readings"]
+    assert G.main(["--candles", str(first), "--sessions", "0", "--days", "2",
+                   "--lean-check"]) == 0
+    assert "different: 0" in capsys.readouterr().out
