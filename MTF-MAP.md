@@ -279,6 +279,11 @@ python tools/mtfmap_golden.py --synthetic --lean-check
     built on (timeframe, first bar, bar count) and every field of every node and
     relation. The port's box engine (step T2) is checked on these before the live part
     and the reader exist;
+  - for every frozen map, the live run on it (format 3, for step T3): the frontier over
+    the longest live window any moment puts on that map, with each candle's frontier
+    reading (all but the micro view) and the interpreter's state, then the finalised,
+    current and left nodes and the pool at the end. Every shorter window is a prefix of
+    it, because the frontier is causal;
   - the params, every constant of the ported modules, the decimal context, and how this
     Python adds floats in `sum()` (`float_sum`: 3.12 and later use a compensated sum).
 - **Moments:** every 15m close of the last 2 sessions, and the last close of the 10
@@ -294,12 +299,13 @@ python tools/mtfmap_golden.py --synthetic --lean-check
   fails if one of the three stops being called, because then switching it off would prove
   nothing.
 
-Runs on 14 Dec 2026 (format 2, with snapshots; format 1 had the same readings):
+Runs on 14 Dec 2026 (format 3, with live runs; without them the file is format 2 byte for
+byte, and format 1 had the same readings):
 
-| set | readings | snapshots | W | D | 15m | size |
-|---|---|---|---|---|---|---|
-| synthetic | 60 | 16 | READY | READY | READY | 1,263 KiB |
-| chart1 Bank Nifty, 39 sessions of 1m | 60 | 12 | INSUFFICIENT | INSUFFICIENT | READY | 735 KiB |
+| set | readings | snapshots | live candles | W | D | 15m | size |
+|---|---|---|---|---|---|---|---|
+| synthetic | 60 | 16 | 638 | READY | READY | READY | 1,935 KiB |
+| chart1 Bank Nifty, 39 sessions of 1m | 60 | 12 | 600 | INSUFFICIENT | INSUFFICIENT | READY | 1,307 KiB |
 
 The Bank Nifty recording is too short for the daily frame (60 bars before its freeze
 point) and the weekly frame (52). A set with all three frames READY on real data needs

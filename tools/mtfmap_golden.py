@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 mtfmap_golden.py — the multi-timeframe map's output as JSON, for another
-implementation to match exactly. Steps T1 and T2 of `CHART1-MAP-PORT-PLAN.md`.
+implementation to match exactly. Steps T1, T2 and T3 of `CHART1-MAP-PORT-PLAN.md`.
 
     python tools/mtfmap_golden.py --synthetic
     python tools/mtfmap_golden.py --chart1 PATH/kite-nifty-bank-1m-60d.json
@@ -22,7 +22,7 @@ must produce the same file. A box id or an edge that differs is a failing test t
 ## The file
 
 ```
-format      "mtfmap-golden/2"
+format      "mtfmap-golden/3"
 float_sum   how this Python's sum() adds floats: "neumaier" (3.12 and later) or "plain"
 params      the MtfParams the map ran with
 constants   every scalar constant of the ported modules, by module
@@ -32,6 +32,14 @@ snapshots   every frozen map the readings were built on, once each (step T2):
               built_at_ms, built_at_index, first_index,
               nodes       every field of every node, as MapSnapshot holds it
               relations   src, kind, dst, at, detail
+live        for every snapshot, its live frontier (step T3): tf, from_ms, bars, version,
+            live_bars (the longest live window any reading puts on it),
+              finalised       every node the frontier froze, every field
+              current, left   the frontier's two live nodes at the end, every field
+              pool_at_end     the node ids the interpreter's pool holds on the last bar
+              steps           one per live bar: the frontier's reading (every field but
+                              the micro view) and the interpreter's state (where price
+                              is, the break levels, status, market state, arrival)
 readings    one per moment ("now"), each a 15m close:
               price, atr15, tol, side, nested, nesting
               frames      1w, 1d, 15m: status, lookback, freeze, boxes, last_break,
@@ -60,6 +68,20 @@ whose open is `from_ms`. `build_snapshot(those candles, symbol, version=version)
 the snapshot again. That is the box engine on its own (adaptive, structure, hierarchy,
 snapshot), before the live frontier and the reader run on it, so the port can match it
 first.
+
+## A live run, rebuilt
+
+A run's live bars are the `live_bars` candles of `candles[tf]` right after its canvas.
+`run(snapshot, canvas, live)` gives the frontier again, and `Interpreter(snapshot,
+frontier).read(r)` gives each step's state. A reading's frame uses a prefix of that
+window. The frontier reads no bar after the one it is on, so a run over the first k live
+bars makes the same first k steps. The interpreter's pool is not causal in that way: a
+node frozen on a later bar can have ended earlier. No field of a step's state reads the
+pool, and `pool_at_end` is taken on the last bar, where both agree.
+
+The state leaves out what the port leaves out: the references, the next zones above and
+below, the space to them, the route and the corridor. The map's own output reads none of
+them (the reader takes the status, the market state, the arrival and the ATR).
 
 ## Lean check
 
@@ -123,15 +145,17 @@ import src.livemap.interpreter as _interpreter  # noqa: E402
 import src.mtfmap.bars as _bars  # noqa: E402
 import src.mtfmap.frame as _frame  # noqa: E402
 import src.mtfmap.reader as _reader  # noqa: E402
+from src.boxes.frontier import Reading as FrontierReading  # noqa: E402
 from src.domain.models import IST, Candle, to_decimal  # noqa: E402
+from src.livemap.interpreter import Interpreter, MapState  # noqa: E402
 from src.mtfmap.bars import FRAMES, daily, fifteen_minute, visible, weekly  # noqa: E402
 from src.mtfmap.frame import Box, Break, Frame, Lookback, MtfMap, freeze_index  # noqa: E402
 from src.mtfmap.params import MtfParams  # noqa: E402
 from src.mtfmap.reader import Edge, FrameView, MtfReading, Rung, read  # noqa: E402
 
-FORMAT = "mtfmap-golden/2"
+FORMAT = "mtfmap-golden/3"
 ABOUT = ("TRADING src/mtfmap output, for the chart1 port to match exactly "
-         "(CHART1-MAP-PORT-PLAN.md, T1 and T2). Observation only: nothing here is a "
+         "(CHART1-MAP-PORT-PLAN.md, T1 to T3). Observation only: nothing here is a "
          "signal.")
 
 #: How `sum()` adds floats here. Python 3.12 made it compensated (Neumaier), so a sum of
@@ -423,6 +447,62 @@ def snapshots(mtf: MtfMap, nows: Sequence[datetime]) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
+def frontier_reading_json(r: FrontierReading) -> dict[str, Any]:
+    """A frontier reading: every field but the micro view, which the port leaves out."""
+    return {f.name: plain(getattr(r, f.name)) for f in dataclasses.fields(r)
+            if f.name != "micro"}
+
+
+def state_json(st: MapState) -> dict[str, Any]:
+    """The interpreter's state, the part the port copies."""
+    cur, arr = st.current, st.arrival
+    return {
+        "index": st.index, "at_ms": ms(st.at), "price": dec(st.price), "atr": dec(st.atr),
+        "current": None if cur is None else {
+            "id": cur.id, "kind": cur.kind, "low": dec(cur.low), "high": dec(cur.high),
+            "status": cur.status, "position": dec(cur.position), "location": cur.location,
+            "parent_id": cur.parent_id, "parent_low": dec(cur.parent_low),
+            "parent_high": dec(cur.parent_high),
+            "position_in_parent": dec(cur.position_in_parent)},
+        "break_up": dec(st.break_up), "break_down": dec(st.break_down),
+        "interaction": st.interaction, "status": st.status,
+        "market_state": st.market_state,
+        "arrival": {"from_id": arr.from_id, "direction": arr.direction,
+                    "bars_in_transit": arr.bars_in_transit, "describe": arr.describe()},
+        "left_id": st.left_id, "left_edge": dec(st.left_edge),
+        "left_low": dec(st.left_low), "left_high": dec(st.left_high),
+    }
+
+
+def live_json(f: Frame) -> dict[str, Any]:
+    fr, s = f.frontier, f.snapshot
+    if fr is None or s is None or not f.canvas:
+        raise ValueError(f"{f.tf} frame has no live run")
+    it = Interpreter(s, fr)
+    return {"tf": f.tf, "from_ms": ms(f.canvas[0].open_time), "bars": len(f.canvas),
+            "version": s.version, "live_bars": len(f.live),
+            "finalised": [plain(n) for n in fr.history()],
+            "current": plain(fr.current), "left": plain(fr.left),
+            "pool_at_end": [n.id for n in it.pool_at(len(fr.candles) - 1)],
+            "steps": [{"reading": frontier_reading_json(r), "state": state_json(it.read(r))}
+                      for r in fr.readings]}
+
+
+def live_runs(mtf: MtfMap, nows: Sequence[datetime]) -> list[dict[str, Any]]:
+    """For every snapshot, in the order of `snapshots()`, the frontier over the longest
+    live window a reading at `nows` puts on it. Every shorter window is a prefix."""
+    longest: dict[tuple[str, int, int], Frame] = {}
+    for now in nows:
+        for tf in FRAMES:
+            f = mtf.frame(tf, now)
+            if f.snapshot is None or f.frontier is None:
+                continue
+            key = (tf, ms(f.canvas[0].open_time), len(f.canvas))
+            if key not in longest or len(f.live) > len(longest[key].live):
+                longest[key] = f
+    return [live_json(f) for f in longest.values()]
+
+
 def params_json(p: MtfParams) -> dict[str, Any]:
     return {"weekly": [p.weekly.lookback_min_bars, p.weekly.lookback_max_bars],
             "daily": [p.daily.lookback_min_bars, p.daily.lookback_max_bars],
@@ -482,6 +562,7 @@ def golden(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[dat
         "params": params_json(params), "constants": constants(),
         "candles": candles_to_json(bars),
         "snapshots": snapshots(mtf, nows),
+        "live": live_runs(mtf, nows),
         "readings": reads,
     }
 
@@ -531,16 +612,28 @@ def _rows(rows: Sequence[Any], indent: str) -> str:
     return f"[\n{body}\n{indent}]"
 
 
+def _runs(runs: Sequence[Mapping[str, Any]], indent: str) -> str:
+    """Each run's own fields on one line, then one line per step."""
+    if not runs:
+        return "[]"
+    body = []
+    for run in runs:
+        head = _one({k: v for k, v in run.items() if k != "steps"})[:-1]
+        body.append(f'{indent} {head},"steps":{_rows(run["steps"], indent + " ")}}}')
+    return "[\n" + ",\n".join(body) + f"\n{indent}]"
+
+
 def dumps(g: Mapping[str, Any]) -> str:
-    """The file: one key per line at the top, one candle, one snapshot and one reading
-    per line."""
+    """The file: one key per line at the top, one candle, one snapshot, one live step
+    and one reading per line."""
     head = [f" {json.dumps(k)}: {_one(v)}" for k, v in g.items()
-            if k not in ("candles", "snapshots", "readings")]
+            if k not in ("candles", "snapshots", "live", "readings")]
     series = [f"  {json.dumps(tf)}: {_rows(rows, '  ')}"
               for tf, rows in g["candles"].items()]
     text = ("{\n" + ",\n".join(head) + ",\n"
             ' "candles": {\n' + ",\n".join(series) + "\n },\n"
             f' "snapshots": {_rows(g["snapshots"], " ")},\n'
+            f' "live": {_runs(g["live"], " ")},\n'
             f' "readings": {_rows(g["readings"], " ")}\n}}\n')
     if json.loads(text) != g:
         raise AssertionError("the written file does not read back as the golden")
@@ -619,8 +712,10 @@ def main(argv: list[str] | None = None) -> int:
                        f"{symbol.replace(' ', '_')}_{last:%Y-%m-%d}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
+    steps = sum(len(run["steps"]) for run in g["live"])
     print(f"\nwrote {out}  ({len(g['readings'])} readings, {len(g['snapshots'])} "
-          f"snapshots, {len(text) // 1024} KiB, sha256 {digest(text)[:16]})")
+          f"snapshots, {steps} live steps, {len(text) // 1024} KiB, "
+          f"sha256 {digest(text)[:16]})")
     return 0
 
 

@@ -1,6 +1,6 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-14 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · agla T3.
+**Tareekh:** 2026-12-14 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · agla T4.
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
@@ -132,6 +132,9 @@ doori se 45%), *disha* nahi ("bada UP → top tootega" 44%, doori se 63%). W / D
    candles, saare nodes aur relations) aur `float_sum`. Sets: TRADING ka synthetic market (W, D, 15m teeno READY) ✅;
    chart1 ki Bank Nifty recording (15m READY; 39 din hi hain, to D aur W INSUFFICIENT) ✅; 2–3 asli stocks ki daily ⏳
    (chart1 ka daily cache `data/` mein hai, jo GitHub par nahi — laptop se chahiye, saath mein kuchh 15m bars).
+   **Golden v3 (T3 ke liye):** har snapshot ka live run bhi (`live`): us par sabse lambi live window jo koi reading
+   rakhti hai, har candle ki frontier reading (micro ke bina) + interpreter state, aakhir ke finalised / current / left
+   node aur pool. `live` hata do to file byte-for-byte v2 hai.
 3. **chart1 mein vitest — sab exact:** ids, kinds, daam (Decimal), floats (bit-for-bit), text. v3 mein "daam ±1 tick" tha;
    ab zaroorat nahi, kyunki TS mein bhi Python jaisa Decimal hai.
 4. **Number ka hisaab** (T2 mein pakka kiya):
@@ -179,7 +182,7 @@ Flattrade 1 call / s; zyada history sirf pehli baar.
 | **T0 Local milan** ✅ | local chart1 (`local-snapshot`) padha, production line se milaya, aapke niyam (11, 12) mile | plan v4 — **ho gaya** |
 | **T1 Golden export** (TRADING) ✅ | `tools/mtfmap_golden.py` + lean check test; golden sets (2 bane, teesra asli daily ke baad) | Python tests green — **ho gaya, 21 naye tests** |
 | **T2 Boxes** ✅ | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map`, branch `claude/mtf-map-t2` | har golden snapshot ka parity green — **ho gaya: 28 snapshots bit-for-bit, 63 tests** |
-| **T3 Live** | frontier (micro ke bina), interpreter (core) | toot / state ka parity green |
+| **T3 Live** ✅ | frontier (micro ke bina), interpreter (core) → branch `claude/mtf-map-t3` (T2 ke upar) | toot / state ka parity green — **ho gaya: 28 live runs (1,238 candles) + 240 READY frames, har candle Python jaisa** |
 | **T4 MTF + soch** | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) | reading parity + look-ahead + shabd tests green |
 | **T5 Server** | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) | typecheck + tests; setting OFF = aaj ka output bilkul same |
 | **T6 Web** | chart par W / D / 15m boxes + seedhi, card; (✓ mile to) 👁 chips | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** |
@@ -236,5 +239,6 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | abhi nahi; T6 ke baad poochhunga |
 | 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T0, T1 aur T2 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
-dono golden files ke saare 28 snapshots bit-for-bit same. Agla: T3 (live frontier + interpreter).
+T0, T1, T2 aur T3 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
+dono golden files ke saare 28 snapshots bit-for-bit same. T3: live frontier + interpreter (branch `claude/mtf-map-t3`);
+har live run ki har candle aur har reading ka har READY frame Python jaisa. Agla: T4 (MTF + soch), aapke kehne par.

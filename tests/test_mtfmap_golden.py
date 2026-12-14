@@ -1,5 +1,5 @@
 """
-The map's golden file — `tools/mtfmap_golden.py`, steps T1 and T2 of
+The map's golden file — `tools/mtfmap_golden.py`, steps T1 to T3 of
 `CHART1-MAP-PORT-PLAN.md`.
 
 chart1 gets a TypeScript copy of the map, and passes only if it writes the same file.
@@ -7,7 +7,8 @@ So the file itself must be trustworthy. The tests pin five things:
 
 ```
 1. the file    the same input gives the same bytes; it reads back as written; its own
-               candles rebuild its own readings, and every snapshot from its canvas
+               candles rebuild its own readings, every snapshot from its canvas and
+               every live run from its bars
 2. drift       the synthetic golden's hash: any change to the map's output is a
                deliberate one, and the chart1 port is told
 3. lean        switching off micro, route and corridor (left out of the port)
@@ -29,7 +30,9 @@ from decimal import Decimal
 
 import pytest
 
+from src.boxes.frontier import run
 from src.boxes.snapshot import build_snapshot
+from src.livemap.interpreter import Interpreter
 from src.domain.models import IST, Candle
 from src.mtfmap.bars import FRAMES, daily, weekly
 from src.mtfmap.frame import MtfMap
@@ -41,8 +44,9 @@ from tools import mtfmap_golden as G
 #: output changes on purpose, regenerate the goldens for chart1 and update this. See
 #: `test_the_synthetic_golden_has_not_drifted`. Format 2 (14 Dec) added `float_sum` and
 #: `snapshots`; its readings are the format-1 readings byte for byte (format 1 hashed to
-#: 3e157d4e…8a21).
-GOLDEN_SHA256 = "fe30182fbaf3ab2360773b069c4110c17d9b507e6d67c50d82dd72c9b44751a6"
+#: 3e157d4e…8a21). Format 3 (14 Dec) added `live`; without it the file is format 2 byte
+#: for byte (format 2 hashed to fe30182f…51a6).
+GOLDEN_SHA256 = "3fce3bd0bc97d69ac38eb9866e88fd7f23508ed1157d7a4e6f9a93a26cd84e84"
 
 
 @pytest.fixture(scope="module")
@@ -100,9 +104,13 @@ def test_the_file_reads_back_as_written_one_reading_per_line(golden):
     assert len(reading_lines) == len(golden["readings"])
     for x in reading_lines:
         json.loads(x.rstrip(","))
-    snapshot_lines = [x for x in lines if x.startswith('  {"tf":')]
+    snapshot_lines = [x for x in lines if x.startswith('  {"tf":') and '"nodes":' in x]
     assert len(snapshot_lines) == len(golden["snapshots"]) > 0
     for x in snapshot_lines:
+        json.loads(x.rstrip(","))
+    step_lines = [x for x in lines if x.startswith('   {"reading":')]
+    assert len(step_lines) == sum(len(run["steps"]) for run in golden["live"]) > 0
+    for x in step_lines:
         json.loads(x.rstrip(","))
 
 
@@ -153,9 +161,92 @@ def test_the_snapshots_are_exactly_the_ones_the_readings_stand_on(golden):
     assert {s["tf"] for s in golden["snapshots"]} == set(FRAMES)
 
 
+def live_bars_of(bars, run_: dict) -> tuple[list[Candle], list[Candle]]:
+    """A run's canvas and its live bars, cut out of the file's candles as the port does."""
+    canvas = G.canvas_of(bars, run_)
+    rows = list(bars[run_["tf"]])
+    start = rows.index(canvas[-1]) + 1
+    live = rows[start:start + run_["live_bars"]]
+    assert len(live) == run_["live_bars"], run_["version"]
+    return canvas, live
+
+
+def test_every_live_run_rebuilds_from_its_own_bars(golden):
+    """Step T3's test, in Python: snapshot, frontier and interpreter, from nothing but
+    the file. Every step's reading and state, the frozen nodes and the end state."""
+    g = json.loads(G.dumps(golden))
+    bars = G.candles_from_json(g["candles"], g["symbol"])
+    for r in g["live"]:
+        canvas, live = live_bars_of(bars, r)
+        snap = build_snapshot(canvas, g["symbol"], version=r["version"])
+        fr = run(snap, canvas, live)
+        it = Interpreter(snap, fr)
+        assert [G.frontier_reading_json(x) for x in fr.readings] == [
+            st["reading"] for st in r["steps"]], r["version"]
+        assert [G.state_json(it.read(x)) for x in fr.readings] == [
+            st["state"] for st in r["steps"]], r["version"]
+        assert [G.plain(n) for n in fr.history()] == r["finalised"]
+        assert G.plain(fr.current) == r["current"]
+        assert G.plain(fr.left) == r["left"]
+        assert [n.id for n in it.pool_at(len(fr.candles) - 1)] == r["pool_at_end"]
+
+
+def test_the_live_runs_are_exactly_the_ones_the_readings_stand_on(golden):
+    """One run per snapshot, in the same order, each as long as the longest live window
+    a reading puts on it."""
+    runs = {(r["tf"], r["from_ms"], r["bars"]): r for r in golden["live"]}
+    assert list(runs) == [(s["tf"], s["from_ms"], s["bars"]) for s in golden["snapshots"]]
+    assert [r["version"] for r in golden["live"]] == [
+        s["version"] for s in golden["snapshots"]]
+    opens = {tf: [row[0] for row in rows] for tf, rows in golden["candles"].items()}
+    longest: dict[tuple, int] = {}
+    for rd in golden["readings"]:
+        for f in rd["frames"]:
+            if f["status"] != "READY":
+                continue
+            at = opens[f["tf"]].index(f["freeze_ms"])
+            key = (f["tf"], opens[f["tf"]][at - f["canvas_bars"]], f["canvas_bars"])
+            longest[key] = max(longest.get(key, 0), f["live_bars"])
+    assert {k: r["live_bars"] for k, r in runs.items()} == longest
+    for r in golden["live"]:
+        assert len(r["steps"]) == r["live_bars"]
+        assert [st["reading"]["index"] for st in r["steps"]] == list(
+            range(r["bars"], r["bars"] + r["live_bars"]))
+
+
+def test_a_frame_reads_its_state_off_its_own_step_of_the_run(golden):
+    """The port checks the frontier over whole runs, but a frame runs it over a prefix
+    and reads only the last bar. The two agree: the frontier reads no later bar, and the
+    four state fields the reader uses do not read the interpreter's pool."""
+    opens = {tf: [row[0] for row in rows] for tf, rows in golden["candles"].items()}
+    runs = {(r["tf"], r["from_ms"], r["bars"]): r for r in golden["live"]}
+    checked = 0
+    for rd in golden["readings"]:
+        for f in rd["frames"]:
+            if f["status"] != "READY":
+                continue
+            at = opens[f["tf"]].index(f["freeze_ms"])
+            run_ = runs[(f["tf"], opens[f["tf"]][at - f["canvas_bars"]], f["canvas_bars"])]
+            st = run_["steps"][f["live_bars"] - 1]["state"]
+            assert f["state"] == {"status": st["status"], "market_state": st["market_state"],
+                                  "arrival": st["arrival"]["describe"], "atr": st["atr"]}
+            steps = run_["steps"][:f["live_bars"]]
+            brk = next((x["reading"] for x in reversed(steps) if x["reading"]["interaction"]
+                        in ("ACCEPTED_ABOVE", "ACCEPTED_BELOW")), None)
+            if brk is None:
+                assert f["last_break"] is None
+            else:
+                assert f["last_break"]["box"] == brk["left_id"]
+                assert f["last_break"]["edge"] == brk["left_edge"]
+                assert f["last_break"]["direction"] == (
+                    "up" if brk["interaction"] == "ACCEPTED_ABOVE" else "down")
+            checked += 1
+    assert checked > 0
+
+
 def test_the_file_says_how_its_floats_were_added(golden):
     assert golden["float_sum"] == G.FLOAT_SUM in ("neumaier", "plain")
-    assert golden["format"] == "mtfmap-golden/2"
+    assert golden["format"] == "mtfmap-golden/3"
 
 
 def test_candles_survive_the_round_trip(cut):

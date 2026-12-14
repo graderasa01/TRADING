@@ -1,5 +1,87 @@
 # PROGRESS
 
+## 2026-12-14 — T3: the live frontier and the interpreter in chart1
+
+**You said "haan dost T3 shuru kar do". T3 brings the live part of the map into chart1:
+the frontier (without the micro observer) and the core of the interpreter.**
+
+TRADING:
+
+```
+62 passed   (tests/test_mtfmap_golden.py + tests/test_mtfmap.py)
+```
+
+chart1, new branch `claude/mtf-map-t3`, on top of `claude/mtf-map-t2` (not pushed yet):
+
+```
+packages/mtf-map   231 passed (63 from T2, 152 live parity, 8 frontier rules, 8 interpreter rules)
+pnpm typecheck     green
+pnpm test          running (the full suite; the result follows)
+```
+
+- **Every live candle matches.**
+  - All 28 live runs (1,238 candles) give the same frontier reading and the same
+    interpreter state on every candle.
+  - At the end of each run, the finalised, current and left nodes and the pool match.
+  - Every READY frame of all 120 readings (240 frames), rebuilt on its own prefix,
+    gives the reading's state and its last break.
+- **22 deliberate bugs.**
+  - The golden parity alone caught 14.
+  - The other 8 sit where the golden data never goes: exact ties, a close exactly on an
+    edge, two proposals qualifying at once, a node joining the pool on its own last
+    candle.
+  - Each of those now has a test with Python's answer. The re-run with those tests is
+    still going; the result follows.
+- **Secret scan:** clean.
+
+### Built
+
+- **Golden format 3** (`tools/mtfmap_golden.py`).
+  - For every frozen map, the live run on it: the frontier over the longest live window
+    any reading puts on it.
+  - Each candle's frontier reading (without the micro view) and interpreter state.
+  - The finalised, current and left nodes and the pool at the end.
+  - Without `live`, the file is format 2 byte for byte (the test checks it).
+  - 3 new tests:
+    - every live run rebuilds from its own bars;
+    - the live runs are exactly the ones the readings stand on;
+    - a frame reads its state off its own step of the run.
+- **T3, in chart1:** `packages/mtf-map`.
+  - `src/frontier.ts` ports `src/boxes/frontier.py` without the micro observer, the two
+    event logs and the text trace.
+  - `src/interpreter.ts` ports the core of `src/livemap/interpreter.py`. The references,
+    zones, space, anchors, route and corridor stay out; the reader builds its own ladder
+    (T4).
+  - `test/live-parity.test.ts`: every live run, candle for candle, and every READY frame
+    of every reading.
+  - `test/frontier.test.ts` and `test/interpreter.test.ts`: the rules the goldens never
+    reach, checked against values Python printed.
+
+### Found
+
+- **The frontier is causal; the interpreter's pool is not.**
+  - A run over a prefix gives the same readings as a longer run.
+  - `pool_at(i)` keeps nodes with `end <= i`, but a node is finalised after its `end`.
+    So a longer run can show a node at an index where the frame's own run had none.
+  - The frame always runs on its own prefix, so no output is wrong. The TS test does the
+    same.
+- **`TRENDING_MOVE` and `PULLBACK` never happen.** While price travels (no box), the
+  reading's arrival direction is empty, so the market state is `TRANSITION`. The port
+  copies this; it does not fix it.
+- **Where the goldens never go.**
+  - No live step stands in a box that has a parent.
+  - No candle has a range and a cluster qualifying at once, in any live run of either
+    golden input, even run to the end of the file. A probe of the recorded NIFTY 50
+    minutes found one after about 1,600 live candles; the TS test uses that candle.
+- **A wrong note in the T2 commit.** It said the event logs and the snapshot diff would
+  come with T3. They do not: the frame and the reader read none of them, and the plan
+  already kept the diff out.
+
+### Next
+
+- T4, on your word: bars, frame, reader and the card's lines, in TypeScript.
+- The §8 defaults in the plan still hold.
+
 ## 2026-12-14 — T0, plan v4, and T2: TRADING's box engine in chart1
 
 **Your other session passed on your voice note: the laptop had pushed the chart1 work, so
