@@ -275,7 +275,12 @@ python tools/mtfmap_golden.py --synthetic --lean-check
     high, start, end, parent, current), the last accepted break, the map state, and
     today's price against the frame's box;
   - the ladder with every edge, and the reader's lines;
-  - the params, every constant of the ported modules, and the decimal context.
+  - every frozen map (snapshot) those moments stand on, once each: the canvas it was
+    built on (timeframe, first bar, bar count) and every field of every node and
+    relation. The port's box engine (step T2) is checked on these before the live part
+    and the reader exist;
+  - the params, every constant of the ported modules, the decimal context, and how this
+    Python adds floats in `sum()` (`float_sum`: 3.12 and later use a compensated sum).
 - **Moments:** every 15m close of the last 2 sessions, and the last close of the 10
   sessions before them (`--sessions`, `--days`).
 - **Where:** `reports/golden/`, which is gitignored. Market data is not committed. The
@@ -289,12 +294,12 @@ python tools/mtfmap_golden.py --synthetic --lean-check
   fails if one of the three stops being called, because then switching it off would prove
   nothing.
 
-First run, 14 Dec 2026:
+Runs on 14 Dec 2026 (format 2, with snapshots; format 1 had the same readings):
 
-| set | readings | W | D | 15m | size |
-|---|---|---|---|---|---|
-| synthetic | 60 | READY | READY | READY | 952 KiB |
-| chart1 Bank Nifty, 39 sessions of 1m | 60 | INSUFFICIENT | INSUFFICIENT | READY | 434 KiB |
+| set | readings | snapshots | W | D | 15m | size |
+|---|---|---|---|---|---|---|
+| synthetic | 60 | 16 | READY | READY | READY | 1,263 KiB |
+| chart1 Bank Nifty, 39 sessions of 1m | 60 | 12 | INSUFFICIENT | INSUFFICIENT | READY | 735 KiB |
 
 The Bank Nifty recording is too short for the daily frame (60 bars before its freeze
 point) and the weekly frame (52). A set with all three frames READY on real data needs

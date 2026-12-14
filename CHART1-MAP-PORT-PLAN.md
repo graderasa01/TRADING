@@ -1,20 +1,39 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-14 · **v3** · **Status:** sirf plan. chart1 mein koi code nahi badla.
+**Tareekh:** 2026-12-14 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 chal raha hai (chart1, nayi branch).
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
 - v1 (commit `1cfb7f0`): TRADING ka poora engine port, purane Box naksha ke saath-saath.
 - v2 (commit `b99b18b`): maine galat samjha tha — chart1 ke apne boxes rakh kar sirf TRADING ke rules.
+- v3 (commit `aef7b89`): TRADING ka map hi chart1 ka ek box map, lean port, upar mere likhe rules A–G.
+
+**v4 mein kya badla:** T0 mein aapka local chart1 padha. Aapke apne niyam (`seekh/11_BOX_NAKSHA.md` aur
+`seekh/12_BOX_SCAN_WATCH_PLAN.md`) pehle se likhe hain aur production mein bane hue hain. Isliye §2 mein **rules aapke hi
+hain**; mere v3 wale A–G unki jagah nahi lenge. Badlega sirf box ka **source**: percentile box ki jagah TRADING ke
+structure box.
 
 **Aapka matlab (14 Dec):** *"mujhe TRADING wala mapping system lagana tha, usme rules add karne the."* Saath mein pichhli
-baat: dono system rakhe to dikkat, aur itna bhaari kyun. **v3 yahi hai:** TRADING ka map hi chart1 ka ek box map banega,
-utna hi port hoga jitna map ka output banata hai, aur aapke rules uske upar judenge.
+baat: dono system rakhe to dikkat, aur itna bhaari kyun. Isliye TRADING ka map hi chart1 ka ek box map banega, utna hi
+port hoga jitna map ka output banata hai, aur aapke rules uske upar judenge.
 
-> **⚠ Ye plan chart1 ki GitHub copy par bana hai, aapki local copy par nahi.**
-> Padhi gayi: `claude/box-scan-ft` (commit `73e0d7e`, 10 Dec ko deploy hui). Aapka local folder is cloud session ko nahi
-> dikhta. chart1 ke notes kehte hain ki bahut kaam local mein uncommitted hai, aur `docs/soch-naksha/seekh/11_BOX_NAKSHA.md`
-> + `12_BOX_SCAN_WATCH_PLAN.md` GitHub par nahi hain. Isliye **pehla kadam T0 hai: local copy se milan.**
+---
+
+## T0 — local chart1 se milan ✅ (14 Dec)
+
+Laptop wale Claude ne local kaam branch `local-snapshot` par push kiya (commit `aa9bb13`, parent `830e4e6`). Maine woh
+padha aur GitHub ki branches se milaya.
+
+| Kya mila | Matlab |
+|---|---|
+| **Do lines hain.** Local folder = `830e4e6` + bina commit ka kaam: doosre session ka stock desk (`apps/server/src/stock-study/*`, apna Flattrade REST), `docs/ek-plan/*`, `seekh/11`, `seekh/12`. Production = `claude/box-scan-ft` (`73e0d7e`, 10 Dec ko deploy, laptop ke `../box-rel` worktree se): Flattrade F1 broker + 📦 Box naksha + box scan + 10 stock watch. | Box naksha, scan aur watch dono lines mein hain. Production wala naya hai (local se port hua: `box-naksha.ts` mein 5 line zyada; `boxscan.ts`, `BoxScanPanel.tsx`, `boxwatch-service.ts` alag; chip aur `naksha/box.ts` same). |
+| `claude/box-scan-ft-suite` par poore suite ki report (`73e0d7e`) | typecheck green · 1,730 tests: 1,723 pass, 2 fail (pehle se pata: stock delivery NRML expiry), 5 skip. |
+| `seekh/11` aur `seekh/12` | **Aapke rules pehle se likhe aur bane hue:** view V1–V6, jod J1–J5, bada level BL1–BL3, W list W1–W5, D list D1–D4, ★, watch WA1–WA6, alerts A1–A5, aur naye niyam likhne ka dhaancha (11 §7). |
+| 12 §11: stock desk se takraav nahi, raasta A (alag `boxwatch` module) | T5 bhi `boxwatch` mein. `stock-study/` ki koi file nahi chhooni. |
+
+**Faisla (aap badal sakte ho):** T2 ka package `packages/mtf-map` bilkul naya hai: koi purani file nahi badalti, bas
+`pnpm-lock.yaml` mein ek entry judti hai. Isliye uski branch production line se banti hai: `claude/mtf-map-t2`, jo
+`claude/box-scan-ft` se nikli hai. Local line par chahiye to wahi ek commit cherry-pick ho jayega.
 
 ---
 
@@ -22,12 +41,12 @@ utna hi port hoga jitna map ka output banata hai, aur aapke rules uske upar jude
 
 | Sawaal | Jawab |
 |---|---|
-| Kaunsa map? | **TRADING ka** — structure boxes, box ke andar box, W / D / 15m, har TF ka freeze, live toot / wapas andar, seedhi (kiski support + ◆ CONFLUENCE), 15m SIDE, 5 soch lines. Wahi jo TRADING ki tasveer mein dikha. |
+| Kaunsa map? | **TRADING ka** — structure boxes, box ke andar box, W / D / 15m, har TF ka freeze, live toot / wapas andar, seedhi (kiski support + ◆ CONFLUENCE), 15m SIDE. Wahi jo TRADING ki tasveer mein dikha. |
 | Kitne system? | **Ek.** Purana 📦 percentile Box naksha hatega. Bas ek dum nahi: jab tak naya map aapke chart par verify na ho (T6), purana setting se chalu rahega. Verify ke baad purana code delete (T9). Chart par dono kabhi saath nahi. |
 | Bhaari kyun nahi? | Poora TRADING nahi jaayega, sirf woh hissa jo map ka output banata hai (§1). micro, route, corridor, anchors, swings, config loader, replay feed nahi jaayenge. |
 | Size | ~2,000 statements (v1 mein ~3,000). |
-| Wahi soch kaise rahegi? | Python se golden JSON, TS ka output usse milana (parity tests). Box ka ek bhi id / edge alag = test fail. |
-| Rules | Aapke rules map ke upar (§2): kiski support, scan list, Nazar kahan, watch alerts, soch lines, Soch Naksha ko levels. |
+| Wahi soch kaise rahegi? | Python se golden JSON, TS ka output usse milana (parity tests). Box ka ek bhi id / edge / daam alag = test fail. |
+| Rules | **Aapke** (`seekh/11` + `seekh/12`), naye map ke box par (§2). |
 | Kya kabhi nahi? | Koi order nahi, LIVE nahi, Quick Setup wahi, chalta setup / watch chupke se nahi badlega, option premium ka koi level nahi. |
 
 ---
@@ -44,7 +63,7 @@ recording, 60 readings): wahan bhi **0 farak.**
 |---|---|---|---|
 | `boxes/adaptive.py` | 199 | ✅ | window chunna (8…75), ATR step, stability |
 | `boxes/structure.py` | 319 | ✅ | shelf / move ki chain, touches, traverses, 2-close toot |
-| `boxes/hierarchy.py` | 393 | ✅ | box ke andar box (parent / child / zone) |
+| `boxes/hierarchy.py` | 393 | ✅ map wala hissa | box ke andar box, origin / exit / role, relations; zone survey (sirf naap) nahi |
 | `boxes/snapshot.py` | 170 | ✅ core | freeze kiya hua naksha; rebuild-diff wala audit hissa nahi |
 | `boxes/frontier.py` | 274 | ✅ micro ke bina | freeze ke baad: toot, wapas andar, naya box |
 | `livemap/interpreter.py` | 276 | ✅ ~150 | sirf pool, status, market state, arrival; route / corridor / anchors nahi |
@@ -61,64 +80,69 @@ recording, 60 readings): wahan bhi **0 farak.**
 Inhe chhota likha to boxes TRADING jaise nahi rahenge, aur pata bhi nahi chalega. Isliye ye chaar poore aur parity ke saath.
 
 **Numbers:** box engine ke constants (`WINDOWS`, `STABILITY_RUN`, `MIN_TOUCHES`, `MIN_TRAVERSES`, `CORE_SHARE`,
-`BREAK_CLOSES = 2`, `ATR_BARS = 20` …) ek `MapParams` object mein, default = Python wali values, har ek par HYPOTHESIS.
-`MIN_STEP = 0.05` (tick) → instrument master ka tick (har stock ka 0.05 nahi hota). MTF: W 52–156, D 60–250, 15m 100–500
-bars; rung width 0.5 × 15m ATR20; ladder 3 per frame. Scan mein 15m frame nahi hota, to wahan rung width
-0.1 × D ATR20 — ye naya HYPOTHESIS hai (TRADING ka reader bina 15m ke chalta hi nahi).
+`BREAK_CLOSES = 2`, `ATR_BARS = 20` …) TS mein Python wali values par, har ek par HYPOTHESIS. `MIN_STEP = 0.05` (tick) →
+baad mein instrument master ka tick (har stock ka 0.05 nahi hota). MTF: W 52–156, D 60–250, 15m 100–500 bars; rung width
+0.5 × 15m ATR20; ladder 3 per frame. Scan mein 15m frame nahi hota, to wahan rung width 0.1 × D ATR20 — ye naya
+HYPOTHESIS hai (TRADING ka reader bina 15m ke chalta hi nahi).
 
 ---
 
-## 2. Aapke rules — map ke upar
+## 2. Aapke rules — naye map par
 
-Map sirf batata hai **kahan** (boxes, seedhi) aur **kya** (15m SIDE). Rules batate hain ki us se **kya karna** hai.
-Neeche woh rules hain jo maine aapki baaton se samjhe. **Aur koi rule ho to batao — ye list pakki nahi.**
+Map batata hai **kahan** (boxes, toot, seedhi) aur **kya** (15m SIDE). Rules aapke hi hain, jaise `seekh/11` aur
+`seekh/12` mein likhe hain. Neeche har niyam ke saamne likha hai ki naye map par woh kaise chalega. ⚠ wali lines par
+aapka faisla chahiye (§8).
 
-| # | Rule | Kya karta hai | Kahan |
-|---|---|---|---|
-| A | **Kiski support** | har support / rok par TF tag (W / D / 15m), kaunsa box, kaunsa edge; 2+ TF ek rung par = ◆ CONFLUENCE; wazan W = 3, D = 2, 15m = 1 (sirf kram) | reader ki seedhi (tag + CONFLUENCE pehle se hai; wazan naya) |
-| B | **Scan: "🗺 Zameen par"** | price kisi W ya D floor rung ke paas (0.5 D ATR upar tak, 0.25 D ATR neeche tak), us box ka pakka toot nahi hua; "◆ Confluence" filter. Row: rung, kiski, doori, upar ka pehla rung + room %, galat line | `boxwatch-service.ts` scan |
-| C | **Nazar kahan** | sabse paas ke 2 floor + 2 ceiling rungs par "👁 Nazar yahan" chip; tap → Nazar ki jagah pehle se bhari (band = rung ± buffer) → aap ✓ Apply. Nazar ke events wahi: andar close = ruka · wick bahar + close andar = fake-out · close bahar = faisla | web chart + Nazar |
-| D | **Watch alerts** | aaj wale PAR / LAUTI / KACHCHA / PAKKA / ROK, level ki jagah rung; text mein 15m SIDE | `bnWatchEvents` jaisa, rungs par |
-| E | **5 soch lines** | W kahan · D kahan + pichhla toot · box ke andar box · 15m kya kar raha · kiski zameen / chhat (Hinglish) | card |
-| F | **Soch Naksha ko levels** | rungs ko Naksha v2 mein naye level kinds (W / D / 15m box high / low, wazan 3 / 2 / 1). Naksha v2 khud zone aur darwaza banata hai, to Soch Naksha tak apne aap pahunchega. Naksha v2 ke wazan naap ke saath aaye the → setting ke peeche + dobara naap | `snazar-map.ts` |
-| G | **Shabd ki hadd** | 5 lines mein BUY / SELL / ENTRY / TARGET / STOP / SIZE / LONG / SHORT / EXIT aur "kharido", "becho" nahi — test | test |
+| Aapka niyam | Aaj (percentile map) | Naye map par |
+|---|---|---|
+| **B1–B8** box banana (11 §1) | 70 percentile, bin 0.1 ATR, look-back W 52 / D 120 / 15m 125 | ❌ hatega. Box TRADING ka: adaptive window, touches, traverses, box ke andar box. Look-back W 52–156, D 60–250, 15m 100–500. Code T9 mein delete. |
+| **T1–T5** teen box (11 §2) | abhi wala / toota / upar wala / neeche wala | TRADING ka abhi wala box + pool; upar / neeche = seedhi ke rungs (har frame 3). |
+| **F1–F4** freeze (11 §3) | W poora hafta same, D poora din same, 15m har 15m close par naya | ⚠ alag. TRADING: W canvas pichhle mahine tak, D pichhle hafte tak, 15m pichhle session tak frozen; uske baad live frontier har bar par toot / wapas andar / naya box likhta hai. F4 (daam box nahi badalta) dono mein same. |
+| **BL1–BL3** bada level (11 §4) | W ka kinara D box ke andar (± 0.25 D ATR) | ⚠ TRADING ka ◆ CONFLUENCE: 2+ TF ke kinare ek rung par (rung width 0.5 × 15m ATR20). |
+| **V1–V6** har TF ka view (11 §5) | disha 2-2 swing se, rok, galat line, kachcha / pakka, 👁 watch | ✅ waise hi, naye box par. ⚠ "pakka toot": aapka = apne TF ki 1 close bahar; TRADING frontier = 2 close bahar. |
+| **J1–J5** jod (11 §6) | 15m kiske saath | ✅ waise hi; saath mein TRADING ka 15m SIDE aur nesting (15m ⊂ D ⊂ W). |
+| **W1–W5** W list (12 §4) | Week support maan rahe | ✅ waise hi; support = TRADING ke W / D floor rungs. |
+| **D1–D4** D list + **★** (12 §5–6) | Daily upar rok ≥ 2.5% | ✅ waise hi; rok = pehla ceiling rung (D / W). |
+| **WA1–WA6** watch (12 §7) | 10 stock, `boxwatch`, 5 din ki 1m history | ✅ waise hi. 15m frame ko 4–20 session chahiye, to history 5 se ~22 session (§4). |
+| **A1–A5** alerts (12 §8) | PAR / LAUTI / KACHCHA / PAKKA / ROK | ✅ waise hi, level = rung; text mein 15m SIDE bhi. |
+| **11 §7** naye niyam ka dhaancha | Kab → Matlab → Rok → Galat | ✅ naye niyam isi mein, pehle likhe, phir app mein. |
+| **Card** (11 §5 ka aakhri hissa) | har TF: box, abhi, aayi, ja rahi, rok / support, agar–to, galat line, kachcha, watch | ✅ wahi khaane, naye box se bhare. |
 
-Card kaise sochega (banawati udaharan, asli stock nahi):
-```
-1. Sabse bada (Week): price W box 1,420–1,580 ke andar, neeche se 35% par.
-2. Ek neeche (Daily): price D box 1,455–1,510 ke andar. D ka pichhla pakka toot UP tha (25 Nov, 1,452 ke upar),
-   price abhi bhi upar.
-3. Box ke andar box: 15m box ⊂ D box ⊂ W box.
-4. 15m kya kar raha: BACK_INSIDE — 15m ne 1,498 ke upar toda tha, ab wapas andar.
-5. Kiski zameen, kiski chhat: neeche 1,455 (D box low · W neeche wale box ka high 1,452) ◆ CONFLUENCE;
-   upar 1,510 (D box high).
-```
+**Mere v3 ke teen sujhaav — aapka ✓ chahiye, warna nahi banenge:**
+- **👁 Nazar chips** (v3 rule C): sabse paas ke 2 floor + 2 ceiling rungs par "👁 Nazar yahan" chip; tap karne par Nazar ki
+  jagah pehle se bhari; aap ✓ Apply. Aapke V6 (toote kinare par 👁 watch) ke saath jud sakta hai.
+- **Soch Naksha ko levels** (v3 rule F): rungs ko Naksha v2 mein naye level kinds (W / D / 15m, wazan 3 / 2 / 1), setting
+  ke peeche.
+- **Shabd ki hadd** (v3 rule G): soch lines mein BUY / SELL / ENTRY / TARGET / STOP / SIZE / LONG / SHORT / EXIT aur
+  "kharido", "becho" nahi — test. "CE soch / PE soch" (aapke 11 ke shabd) chalenge.
 
 **"Ek line" wala jawab (support kiski):** dono ki. Seedhi har TF ke box edges ek saath rakhti hai aur har rung par likhti
 hai ki kiska hai. chart1 ke REPORT_D0 ke hisaab se bade TF ka edge *jagah* batata dikhta hai (deewar par pullback 70% sahi,
-doori se 45%), *disha* nahi ("bada UP → top tootega" 44%, doori se 63%). Isliye rule B mein disha ka filter nahi.
+doori se 45%), *disha* nahi ("bada UP → top tootega" 44%, doori se 63%). W / D list mein bhi disha ka daawa nahi, sirf
+"dekhne layak".
 
 ---
 
 ## 3. Kaise — port + golden parity
 
-1. **T1 — TRADING mein export tool** (`tools/mtfmap_golden.py`): candles (JSON) → golden JSON: har frame ka status,
-   lookback, freeze time, har box (id, kind, low, high, parent, current), toot, map status / market state / arrival,
-   reader ki seedhi + nesting + SIDE + lines. Saath mein upar wala "lean" check ek test ban jaaye, taaki TRADING mein
-   kabhi micro / route map ke output ko chhune lage to pata chale.
-   **✅ Ho gaya (14 Dec).** File mein input candles, params, port hone wale modules ke saare constants aur decimal
-   context bhi hai. Har reading ek line mein, to badlav ka diff padha ja sakta hai. 21 tests: same input = same bytes,
-   file ki apni candles se wahi readings, synthetic golden ka hash (map ka output badla to test fail, jaan-boojh kar),
-   lean check (teeno hisse sach mein call hote hain, phir bhi 0 farak), look-ahead, chart1 ki candle quality
-   (GAP = synthetic, LIVE_PARTIAL = mana). Tarika `MTF-MAP.md` §9 mein.
-2. **Golden sets:** TRADING ka synthetic market (W, D, 15m teeno READY) ✅; chart1 ki recorded candles
-   `tests/fixtures/recorded/kite-nifty-bank-1m-60d.json` (asli data, 15m READY; 39 din hi hain, to D aur W
-   INSUFFICIENT) ✅; 2–3 asli stocks ki daily (W / D) ⏳ — asli daily bars chahiye: chart1 ka daily cache
-   (`DAILY_KEEP = 320` kaafi hai, W ke liye bas kinare par), aur saath mein kuchh 15m bars, kyunki reading ka price
-   aakhri 15m close se aata hai. Ye T0 ke baad.
-3. **chart1 mein vitest:** wahi candles TS mein → JSON compare. ids / kinds / status / toot **exact**; prices ±1 tick.
-4. **Decimal vs float:** Python `Decimal`, chart1 `number`. Engine ke andar price integer ticks mein, saare comparisons ek
-   jagah se. Golden mismatch batayega kahan zaroorat hai.
+1. **T1 — TRADING mein export tool** (`tools/mtfmap_golden.py`) ✅ (14 Dec): candles → golden JSON: har frame ka status,
+   lookback, freeze, boxes, toot, state, reader ki seedhi + nesting + SIDE + lines; input candles, params, constants,
+   decimal context; lean check (micro / route / corridor band = 0 farak). Tarika `MTF-MAP.md` §9 mein.
+2. **Golden v2 (T2 ke liye):** file mein ab har bana hua snapshot bhi hai (`snapshots`: TF, canvas ki pehli candle, kitni
+   candles, saare nodes aur relations) aur `float_sum`. Sets: TRADING ka synthetic market (W, D, 15m teeno READY) ✅;
+   chart1 ki Bank Nifty recording (15m READY; 39 din hi hain, to D aur W INSUFFICIENT) ✅; 2–3 asli stocks ki daily ⏳
+   (chart1 ka daily cache `data/` mein hai, jo GitHub par nahi — laptop se chahiye, saath mein kuchh 15m bars).
+3. **chart1 mein vitest — sab exact:** ids, kinds, daam (Decimal), floats (bit-for-bit), text. v3 mein "daam ±1 tick" tha;
+   ab zaroorat nahi, kyunki TS mein bhi Python jaisa Decimal hai.
+4. **Number ka hisaab** (T2 mein pakka kiya):
+   - Python `Decimal` (28 digit, ROUND_HALF_EVEN) → `decimal.js` (wahi version jo chart1 mein hai, 10.6.0) ka **apna clone**,
+     wahi setting. chart1 ka `packages/domain/src/decimal.ts` global decimal.js ko 40 digit / HALF_UP par set karta hai;
+     map apna clone rakhta hai aur global ko nahi chhoota.
+   - Python 3.12+ ka `sum()` floats ko Neumaier tarike se jodta hai; JS ka seedha jod kabhi aakhri bit alag deta hai. TS
+     mein wahi tarika (`pySum`). Golden mein `float_sum: "neumaier"`; purane Python (3.11) ka golden test mana karega.
+   - Python `min` / `max` barabari par pehla chunta hai, `sorted` stable hai; `f"{x:,.0f}"` barabari par even ki taraf
+     (JS `toFixed` upar ki taraf) — TS mein Python wala.
+   - `float(Decimal)` aur Decimal–float tulna dono taraf exact.
 5. TRADING ka engine baad mein badla → goldens dobara → chart1 ka test fail → wahi badlav port.
 
 ---
@@ -128,15 +152,15 @@ doori se 45%), *disha* nahi ("bada UP → top tootega" 44%, doori se 63%). Isliy
 ```
 08:45 IST   📦 scan (aaj jaisa: F&O + aapki list, daily cache, bnAdjust)
    └─ har stock: daily → W bars → TRADING map ke W + D frame → seedhi
-        → "🗺 Zameen par" list (rule B)
+        → W list (W1–W5) + D list (D1–D4) + ★, aaj jaise
    ▼
-Aap 10 tak stock chunte ho (aaj jaisa) → watch
+Aap 10 tak stock chunte ho (aaj jaisa) → watch (WA1–WA6)
    ├─ 15m frame (100–500 bars = 4–20 sessions), har 15m close par SIDE
    ├─ seedhi = W + D rungs (din bhar same) + 15m rungs
-   ├─ alerts rungs par (rule D)
-   └─ chart: W / D / 15m boxes, box ke andar box, seedhi; card mein 5 lines (rule E)
+   ├─ alerts A1–A5 rungs par
+   └─ chart: W / D / 15m boxes, box ke andar box, seedhi; card (11 §5 ke khaane)
    ▼
-👁 "Nazar yahan" chips (rule C) → ✓ Apply. Apne aap kabhi arm nahi, kabhi LIVE nahi.
+(aapke ✓ par) 👁 "Nazar yahan" chips → ✓ Apply. Apne aap kabhi arm nahi, kabhi LIVE nahi.
 ```
 
 **History:** W frame ko pura lookback (156 hafte) chahiye to ~3 saal daily; aaj cache `DAILY_KEEP = 320` bars. 15m frame
@@ -152,25 +176,26 @@ Flattrade 1 call / s; zyada history sirf pehli baar.
 
 | Phase | Kya | Done kab |
 |---|---|---|
-| **T0 Local milan** | local chart1 padhna: uncommitted kaam, `seekh/11`, `seekh/12`, koi naya scanner; plan update | plan v4; jahan code aur plan alag, aapse sawaal |
-| **T1 Golden export** (TRADING) ✅ | `tools/mtfmap_golden.py` + lean check test; 3 golden sets (2 bane, teesra asli daily ke baad) | Python tests green — **ho gaya, 21 naye tests** |
-| **T2 Boxes** | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map` | boxes ka parity green |
+| **T0 Local milan** ✅ | local chart1 (`local-snapshot`) padha, production line se milaya, aapke niyam (11, 12) mile | plan v4 — **ho gaya** |
+| **T1 Golden export** (TRADING) ✅ | `tools/mtfmap_golden.py` + lean check test; golden sets (2 bane, teesra asli daily ke baad) | Python tests green — **ho gaya, 21 naye tests** |
+| **T2 Boxes** | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map`, branch `claude/mtf-map-t2` | har golden snapshot ka parity green |
 | **T3 Live** | frontier (micro ke bina), interpreter (core) | toot / state ka parity green |
-| **T4 MTF + soch** | bars, frame, reader, 5 soch lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) | reading parity + look-ahead + shabd tests green |
-| **T5 Server** | scan (rule B) + watch (rule D) naye map par, setting ke peeche (nahi = purana Box naksha) | typecheck + tests; setting OFF = aaj ka output bilkul same |
-| **T6 Web** | chart par W / D / 15m boxes + seedhi, card (rule E), 👁 chips (rule C) | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** |
-| **T7 Soch Naksha** | rule F, setting ke peeche | tests; setting OFF = Naksha v2 bilkul same |
+| **T4 MTF + soch** | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) | reading parity + look-ahead + shabd tests green |
+| **T5 Server** | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) | typecheck + tests; setting OFF = aaj ka output bilkul same |
+| **T6 Web** | chart par W / D / 15m boxes + seedhi, card; (✓ mile to) 👁 chips | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** |
+| **T7 Soch Naksha** | (✓ mile to) rungs Naksha v2 mein, setting ke peeche | tests; setting OFF = Naksha v2 bilkul same |
 | **T8 Naap** | rungs vs random levels; CONFLUENCE vs akela TF; W / D vs 15m — kharche ke baad | chart1 ka gate (`docs/CLAUDE_SMART_NAZAR_PRO_PLAN.md:398`): n ≥ 60, random se ≥ +0.10R, kharche ke baad ≥ 0, dono halves mein |
 | **T9 Purana hatao** | aapke "haan" ke baad percentile Box naksha ka code delete, setting hata kar naya map default | tests green; ek hi system |
 
-Har kadam ke baad (chart1 ke niyam): `pnpm typecheck` + jo tests chhuye, browser check screenshot ke saath, report:
-implemented / browser-verified / pending. Pura `pnpm test` sirf cloud mein. Commit sirf aapke kehne par.
+Har kadam ke baad (chart1 ke niyam): `pnpm typecheck` + jo tests chhuye, browser check screenshot ke saath (T2–T4 mein
+UI nahi hai), report: implemented / browser-verified / pending. Pura `pnpm test` sirf cloud mein. chart1 par sirf nayi
+branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 
 ---
 
 ## 6. Tests
 
-1. **Parity:** TS = Python, teeno golden sets par.
+1. **Parity:** TS = Python, saare golden sets par (T2: har snapshot; T3–T4: har reading).
 2. **Lean:** micro / route band karke Python ka output same (TRADING mein test).
 3. **Look-ahead:** kisi `now` ke baad ki candles kaat do → `now` tak ki reading same. 1D bar din ki close se pehle nahi,
    1W bar agle hafte se pehle nahi.
@@ -178,8 +203,10 @@ implemented / browser-verified / pending. Pura `pnpm test` sirf cloud mein. Comm
    W → pichhla mahina).
 5. **Lookback:** hadd ke andar; history kam → "history kam", kabhi aadha map nahi.
 6. **Seedhi:** 3 per frame, rung width, chaining nahi, CONFLUENCE sirf 2+ TF par.
-7. **Shabd:** 5 lines mein trade shabd → test fail.
-8. **Setting OFF:** scan, watch, card, Naksha v2 — sab aaj jaisa.
+7. **Aapke niyam:** W1–W5, D1–D4, A1–A5 ke aaj wale tests naye map par bhi (sharten, aage ki candle na dekhe, ek alert
+   ek baar).
+8. **Shabd:** soch lines mein trade shabd → test fail.
+9. **Setting OFF:** scan, watch, card, Naksha v2 — sab aaj jaisa.
 
 ---
 
@@ -187,27 +214,27 @@ implemented / browser-verified / pending. Pura `pnpm test` sirf cloud mein. Comm
 
 | Khatra | Kya karenge |
 |---|---|
-| Decimal vs float se alag box | integer ticks + parity tests |
+| Decimal vs float se alag box | decimal.js clone (Python jaisa), `pySum`, parity tests exact |
 | Tick 0.05 hard-coded | instrument master ka tick |
 | Corporate action (split / bonus) | map `bnAdjust` wale bars par |
 | Special session (Muhurat, Saturday budget) | 1D visibility chart1 ke session calendar se; test |
 | History kam | ek baar ka fetch, broker limits ke andar; kam ho to "history kam" |
 | Watch alerts ka text badlega (naye boxes) | setting ke peeche; aap verify karke switch karo |
 | Edge na nikle | T8 fail = map dekhne / alert ka tool rahe, kisi setup mein nahi |
-| Local code GitHub se alag | T0 pehle |
+| Do lines (local / production) | T2 sirf naya package; T5+ production line par, aapke kehne par local mein cherry-pick |
 
 ---
 
-## 8. Aapse faisle chahiye
+## 8. Aapse faisle chahiye (default ke saath)
 
-1. **Local chart1 ka access** — do raaste:
-   - Claude desktop app → Settings → Claude Code → Remote Control mein folder share karo. (Ho sakta hai us page par
-     folder jodne ka option na ho, aur list mein aane ke baad bhi cloud session se kaam na kare.)
-   - Ya local se ek branch `local-snapshot` push karo — pehle `git status` dekh lo ki `.env` / tokens commit na hon.
-2. **Rules:** §2 ki list (A–G) theek hai? Aur kaunse rules jodne hain?
-3. **Purana Box naksha:** T6 mein aapke verify karne ke baad delete — theek?
-4. **Rule F** (Soch Naksha ko TRADING ke levels) abhi T7 mein, ya naap ke baad?
-5. **chart1 par branch + push** ki permission — abhi mere paas chart1 ka sirf read access hai.
+| # | Sawaal | Default (aap na bolo to) |
+|---|---|---|
+| 1 | Freeze: aapka F1–F3 (W hafta bhar, D din bhar, 15m har 15m close) ya TRADING wala (pichhle mahine / hafte / session tak frozen + live frontier)? | TRADING wala — "TRADING wala mapping system" yahi hai |
+| 2 | Bada level (BL1–BL3) ki jagah ◆ CONFLUENCE, naam "Bada level" rakh kar? | haan |
+| 3 | "Pakka toot": aapka V4 (apne TF ki 1 close) ya TRADING (2 close)? | alerts A3 / A4 mein aapka V4; chart par map ka toot (2 close) alag naam se |
+| 4 | T5 se aage kis line par: production `claude/box-scan-ft` ya local? | production (scan + watch wahin chalte hain) |
+| 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | abhi nahi; T6 ke baad poochhunga |
+| 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T1 (golden export) ho gaya, TRADING repo mein. Agla kadam T0: aapka local chart1 — uske bina T2 shuru nahi
-karunga, kyunki wahan ka uncommitted kaam mujhe dikhta nahi.
+T0 aur T1 ho gaye. T2 chal raha hai: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch
+`claude/mtf-map-t2`), har golden snapshot se bit-for-bit milaan ke saath.

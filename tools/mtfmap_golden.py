@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 mtfmap_golden.py — the multi-timeframe map's output as JSON, for another
-implementation to match exactly. Step T1 of `CHART1-MAP-PORT-PLAN.md`.
+implementation to match exactly. Steps T1 and T2 of `CHART1-MAP-PORT-PLAN.md`.
 
     python tools/mtfmap_golden.py --synthetic
     python tools/mtfmap_golden.py --chart1 PATH/kite-nifty-bank-1m-60d.json
@@ -22,10 +22,16 @@ must produce the same file. A box id or an edge that differs is a failing test t
 ## The file
 
 ```
-format      "mtfmap-golden/1"
+format      "mtfmap-golden/2"
+float_sum   how this Python's sum() adds floats: "neumaier" (3.12 and later) or "plain"
 params      the MtfParams the map ran with
 constants   every scalar constant of the ported modules, by module
 candles     the input, per timeframe: [open_ms, close_ms, o, h, l, c, synthetic]
+snapshots   every frozen map the readings were built on, once each (step T2):
+              tf, from_ms (the canvas's first bar), bars (how many), version, symbol,
+              built_at_ms, built_at_index, first_index,
+              nodes       every field of every node, as MapSnapshot holds it
+              relations   src, kind, dst, at, detail
 readings    one per moment ("now"), each a 15m close:
               price, atr15, tol, side, nested, nesting
               frames      1w, 1d, 15m: status, lookback, freeze, boxes, last_break,
@@ -39,8 +45,21 @@ every other `Decimal` are strings, exactly as Python holds them. Most are exact:
 differences, and means over 20 bars. A mean over fewer real bars (a synthetic bar in the
 window), `position` and `atr` can need rounding; the file records the decimal context
 that did it (`decimal`: 28 significant digits, half-even), which `decimal.js` can be set
-to. `distance_atr` is the only float, because the reader computes it as one. The file is
-written one candle and one reading per line, so a change shows up as a readable diff.
+to. In the readings `distance_atr` is the only float, because the reader computes it as
+one. A snapshot's nodes carry the box engine's own floats (`score`, `parts`, `migration`,
+`measurements`) as JSON numbers, which read back as the same doubles. Some of them are
+sums, and Python 3.12 changed how `sum()` adds floats (compensated, Neumaier), so
+`float_sum` says which way this file was made. The file is written one candle, one
+snapshot and one reading per line, so a change shows up as a readable diff. No value is
+NaN or infinite: writing one fails.
+
+## A snapshot, rebuilt
+
+Each snapshot names its canvas: `bars` candles of `candles[tf]`, starting at the one
+whose open is `from_ms`. `build_snapshot(those candles, symbol, version=version)` gives
+the snapshot again. That is the box engine on its own (adaptive, structure, hierarchy,
+snapshot), before the live frontier and the reader run on it, so the port can match it
+first.
 
 ## Lean check
 
@@ -75,6 +94,7 @@ signal, and the map has no outcome validation (D-032).
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import importlib
 import inspect
@@ -109,9 +129,14 @@ from src.mtfmap.frame import Box, Break, Frame, Lookback, MtfMap, freeze_index  
 from src.mtfmap.params import MtfParams  # noqa: E402
 from src.mtfmap.reader import Edge, FrameView, MtfReading, Rung, read  # noqa: E402
 
-FORMAT = "mtfmap-golden/1"
+FORMAT = "mtfmap-golden/2"
 ABOUT = ("TRADING src/mtfmap output, for the chart1 port to match exactly "
-         "(CHART1-MAP-PORT-PLAN.md, T1). Observation only: nothing here is a signal.")
+         "(CHART1-MAP-PORT-PLAN.md, T1 and T2). Observation only: nothing here is a "
+         "signal.")
+
+#: How `sum()` adds floats here. Python 3.12 made it compensated (Neumaier), so a sum of
+#: the same floats can end one bit apart on 3.11. A port must add the same way.
+FLOAT_SUM = "neumaier" if sys.version_info >= (3, 12) else "plain"
 
 #: The modules the chart1 port copies. Their constants go into every file, so the port
 #: can check it runs with the same numbers.
@@ -336,11 +361,66 @@ def reading_json(mtf: MtfMap, r: MtfReading) -> dict[str, Any]:
 
 
 def readings(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[datetime],
-             params: MtfParams) -> list[dict[str, Any]]:
+             params: MtfParams, mtf: MtfMap | None = None) -> list[dict[str, Any]]:
     """One fresh map, read at every `now`. Fresh, so nothing is shared with a run that
-    had different code switched on."""
-    mtf = MtfMap(bars, symbol, params)
+    had different code switched on. Pass `mtf` to read one you hold."""
+    mtf = mtf or MtfMap(bars, symbol, params)
     return [reading_json(mtf, read(mtf, now)) for now in nows]
+
+
+def plain(value: Any) -> Any:
+    """A node, a relation or a rotation as JSON values: Decimal as its string, tuples
+    as lists, dataclasses as their fields in order."""
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, tuple | list):
+        return [plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    raise TypeError(f"no JSON form for {type(value).__name__}")
+
+
+def snapshot_json(f: Frame) -> dict[str, Any]:
+    s, canvas = f.snapshot, f.canvas
+    if s is None or not canvas:
+        raise ValueError(f"{f.tf} frame has no snapshot")
+    return {"tf": f.tf, "from_ms": ms(canvas[0].open_time), "bars": len(canvas),
+            "version": s.version, "symbol": s.symbol, "built_at_ms": ms(s.built_at),
+            "built_at_index": s.built_at_index, "first_index": s.first_index,
+            "nodes": [plain(n) for n in s.nodes],
+            "relations": [plain(r) for r in s.relations]}
+
+
+def canvas_of(bars: Mapping[str, Sequence[Candle]], s: Mapping[str, Any]) -> list[Candle]:
+    """The canvas a snapshot was built on: `bars` candles of its timeframe, from the one
+    that opened at `from_ms`. The port finds it the same way."""
+    rows = list(bars[s["tf"]])
+    start = next((i for i, k in enumerate(rows) if ms(k.open_time) == s["from_ms"]), None)
+    if start is None or start + s["bars"] > len(rows):
+        raise ValueError(f"the file has no canvas for {s['version']}")
+    return rows[start:start + s["bars"]]
+
+
+def snapshots(mtf: MtfMap, nows: Sequence[datetime]) -> list[dict[str, Any]]:
+    """Every frozen map the readings at `nows` stand on, once each, in the order the
+    readings first reach them (frames 1w, 1d, 15m). Two moments on one canvas share a
+    snapshot; if they ever disagreed, that is a bug and this raises."""
+    seen: dict[tuple[str, int, int], dict[str, Any]] = {}
+    for now in nows:
+        for tf in FRAMES:
+            f = mtf.frame(tf, now)
+            if f.snapshot is None:
+                continue
+            s = snapshot_json(f)
+            key = (s["tf"], s["from_ms"], s["bars"])
+            if key in seen and seen[key] != s:
+                raise AssertionError(f"one canvas, two snapshots: {key}")
+            seen.setdefault(key, s)
+    return list(seen.values())
 
 
 def params_json(p: MtfParams) -> dict[str, Any]:
@@ -391,14 +471,18 @@ def golden(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[dat
            source: str, params: MtfParams | None = None, synthetic: bool = False,
            made_with: Mapping[str, Any] | None = None) -> dict[str, Any]:
     params = params or MtfParams()
+    mtf = MtfMap(bars, symbol, params)
+    reads = readings(symbol, bars, nows, params, mtf)
     return {
         "format": FORMAT, "about": ABOUT, "symbol": symbol, "source": source,
         "synthetic": synthetic, "made_with": dict(made_with or {}),
         "tz": "Asia/Kolkata",
         "decimal": {"prec": getcontext().prec, "rounding": getcontext().rounding},
+        "float_sum": FLOAT_SUM,
         "params": params_json(params), "constants": constants(),
         "candles": candles_to_json(bars),
-        "readings": readings(symbol, bars, nows, params),
+        "snapshots": snapshots(mtf, nows),
+        "readings": reads,
     }
 
 
@@ -436,22 +520,28 @@ def lean_check(symbol: str, bars: Mapping[str, Sequence[Candle]],
 # writing
 # ─────────────────────────────────────────────────────────────────────────────
 def _one(x: Any) -> str:
-    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+    """One value on one line. NaN and infinity are refused: JSON has neither."""
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _rows(rows: Sequence[Any], indent: str) -> str:
+    if not rows:
+        return "[]"
+    body = ",\n".join(f"{indent} {_one(r)}" for r in rows)
+    return f"[\n{body}\n{indent}]"
 
 
 def dumps(g: Mapping[str, Any]) -> str:
-    """The file: one key per line at the top, one candle and one reading per line."""
+    """The file: one key per line at the top, one candle, one snapshot and one reading
+    per line."""
     head = [f" {json.dumps(k)}: {_one(v)}" for k, v in g.items()
-            if k not in ("candles", "readings")]
-    series = []
-    for tf, rows in g["candles"].items():
-        body = ",\n".join(f"   {_one(r)}" for r in rows)
-        series.append(f"  {json.dumps(tf)}: [\n{body}\n  ]" if rows else
-                      f"  {json.dumps(tf)}: []")
-    reads = ",\n".join(f"  {_one(r)}" for r in g["readings"])
+            if k not in ("candles", "snapshots", "readings")]
+    series = [f"  {json.dumps(tf)}: {_rows(rows, '  ')}"
+              for tf, rows in g["candles"].items()]
     text = ("{\n" + ",\n".join(head) + ",\n"
             ' "candles": {\n' + ",\n".join(series) + "\n },\n"
-            ' "readings": [\n' + reads + "\n ]\n}\n")
+            f' "snapshots": {_rows(g["snapshots"], " ")},\n'
+            f' "readings": {_rows(g["readings"], " ")}\n}}\n')
     if json.loads(text) != g:
         raise AssertionError("the written file does not read back as the golden")
     return text
@@ -529,8 +619,8 @@ def main(argv: list[str] | None = None) -> int:
                        f"{symbol.replace(' ', '_')}_{last:%Y-%m-%d}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
-    print(f"\nwrote {out}  ({len(g['readings'])} readings, {len(text) // 1024} KiB, "
-          f"sha256 {digest(text)[:16]})")
+    print(f"\nwrote {out}  ({len(g['readings'])} readings, {len(g['snapshots'])} "
+          f"snapshots, {len(text) // 1024} KiB, sha256 {digest(text)[:16]})")
     return 0
 
 

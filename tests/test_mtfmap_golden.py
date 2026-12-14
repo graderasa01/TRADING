@@ -1,12 +1,13 @@
 """
-The map's golden file — `tools/mtfmap_golden.py`, step T1 of `CHART1-MAP-PORT-PLAN.md`.
+The map's golden file — `tools/mtfmap_golden.py`, steps T1 and T2 of
+`CHART1-MAP-PORT-PLAN.md`.
 
 chart1 gets a TypeScript copy of the map, and passes only if it writes the same file.
 So the file itself must be trustworthy. The tests pin five things:
 
 ```
 1. the file    the same input gives the same bytes; it reads back as written; its own
-               candles rebuild its own readings
+               candles rebuild its own readings, and every snapshot from its canvas
 2. drift       the synthetic golden's hash: any change to the map's output is a
                deliberate one, and the chart1 port is told
 3. lean        switching off micro, route and corridor (left out of the port)
@@ -28,6 +29,7 @@ from decimal import Decimal
 
 import pytest
 
+from src.boxes.snapshot import build_snapshot
 from src.domain.models import IST, Candle
 from src.mtfmap.bars import FRAMES, daily, weekly
 from src.mtfmap.frame import MtfMap
@@ -37,8 +39,10 @@ from tools import mtfmap_golden as G
 
 #: The synthetic golden over `NOWS` (below), as `dumps()` writes it. When the map's
 #: output changes on purpose, regenerate the goldens for chart1 and update this. See
-#: `test_the_synthetic_golden_has_not_drifted`.
-GOLDEN_SHA256 = "3e157d4ee4aeced48dae88d8a25397feaf875d6d5d4d93871ad7d6adc8638a21"
+#: `test_the_synthetic_golden_has_not_drifted`. Format 2 (14 Dec) added `float_sum` and
+#: `snapshots`; its readings are the format-1 readings byte for byte (format 1 hashed to
+#: 3e157d4e…8a21).
+GOLDEN_SHA256 = "fe30182fbaf3ab2360773b069c4110c17d9b507e6d67c50d82dd72c9b44751a6"
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +100,17 @@ def test_the_file_reads_back_as_written_one_reading_per_line(golden):
     assert len(reading_lines) == len(golden["readings"])
     for x in reading_lines:
         json.loads(x.rstrip(","))
+    snapshot_lines = [x for x in lines if x.startswith('  {"tf":')]
+    assert len(snapshot_lines) == len(golden["snapshots"]) > 0
+    for x in snapshot_lines:
+        json.loads(x.rstrip(","))
+
+
+def test_a_nan_or_an_infinity_is_never_written():
+    """JSON has neither, and the port's JSON reader would refuse the file."""
+    for bad in (float("nan"), float("inf"), -float("inf")):
+        with pytest.raises(ValueError):
+            G._one({"x": bad})
 
 
 def test_the_files_own_candles_rebuild_its_readings(golden):
@@ -105,6 +120,42 @@ def test_the_files_own_candles_rebuild_its_readings(golden):
     bars = G.candles_from_json(g["candles"], g["symbol"])
     nows = [G.from_ms(r["now_ms"]) for r in g["readings"]]
     assert G.readings(g["symbol"], bars, nows, MtfParams()) == g["readings"]
+
+
+def test_every_snapshot_rebuilds_from_its_own_canvas(golden):
+    """Step T2's test, in Python: the port gets the file, cuts each snapshot's canvas
+    out of the file's candles and builds it again. The same must hold here."""
+    g = json.loads(G.dumps(golden))
+    bars = G.candles_from_json(g["candles"], g["symbol"])
+    for s in g["snapshots"]:
+        canvas = G.canvas_of(bars, s)
+        again = build_snapshot(canvas, s["symbol"], version=s["version"])
+        assert G.ms(again.built_at) == s["built_at_ms"]
+        assert [G.plain(n) for n in again.nodes] == s["nodes"], s["version"]
+        assert [G.plain(r) for r in again.relations] == s["relations"], s["version"]
+
+
+def test_the_snapshots_are_exactly_the_ones_the_readings_stand_on(golden):
+    """Each ready frame of each reading has its snapshot in the file, and the file has
+    no other. A frame's canvas ends just before its live part, which starts at the
+    freeze point."""
+    opens = {tf: [row[0] for row in rows] for tf, rows in golden["candles"].items()}
+    wanted = set()
+    for r in golden["readings"]:
+        for f in r["frames"]:
+            if f["status"] != "READY":
+                continue
+            at = opens[f["tf"]].index(f["freeze_ms"])
+            wanted.add((f["tf"], opens[f["tf"]][at - f["canvas_bars"]], f["canvas_bars"]))
+    have = [(s["tf"], s["from_ms"], s["bars"]) for s in golden["snapshots"]]
+    assert len(have) == len(set(have))
+    assert set(have) == wanted
+    assert {s["tf"] for s in golden["snapshots"]} == set(FRAMES)
+
+
+def test_the_file_says_how_its_floats_were_added(golden):
+    assert golden["float_sum"] == G.FLOAT_SUM in ("neumaier", "plain")
+    assert golden["format"] == "mtfmap-golden/2"
 
 
 def test_candles_survive_the_round_trip(cut):
