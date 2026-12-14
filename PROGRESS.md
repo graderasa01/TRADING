@@ -11,27 +11,33 @@ TRADING:
 62 passed   (tests/test_mtfmap_golden.py + tests/test_mtfmap.py)
 ```
 
-chart1, new branch `claude/mtf-map-t3`, on top of `claude/mtf-map-t2` (not pushed yet):
+chart1, new branch `claude/mtf-map-t3`, on top of `claude/mtf-map-t2` (commits `619c511`, `0d80abb`):
 
 ```
 packages/mtf-map   231 passed (63 from T2, 152 live parity, 8 frontier rules, 8 interpreter rules)
 pnpm typecheck     green
-pnpm test          running (the full suite; the result follows)
+pnpm test          1954 passed · 2 failed · 5 skipped   (167 files, 16.4 min)
 ```
 
+- **chart1's full suite: nothing new fails.**
+  - The 2 failures are the known stock-delivery NRML tests (`stock-delivery.test.ts:557`
+    and `:622`), the same as on T2 and on the deployed line.
+  - The 168 passes more than on T2 (1786) are the new tests (152 + 8 + 8), in 3 new files.
+  - The full suite ran on `619c511`. `0d80abb` only rewords a comment and the README;
+    the package tests and the typecheck ran again on it.
 - **Every live candle matches.**
   - All 28 live runs (1,238 candles) give the same frontier reading and the same
     interpreter state on every candle.
   - At the end of each run, the finalised, current and left nodes and the pool match.
   - Every READY frame of all 120 readings (240 frames), rebuilt on its own prefix,
     gives the reading's state and its last break.
-- **22 deliberate bugs.**
+- **22 deliberate bugs, all caught.**
   - The golden parity alone caught 14.
   - The other 8 sit where the golden data never goes: exact ties, a close exactly on an
     edge, two proposals qualifying at once, a node joining the pool on its own last
     candle.
-  - Each of those now has a test with Python's answer. The re-run with those tests is
-    still going; the result follows.
+  - Each of those now has a test with Python's answer. Re-run against every package
+    test, all 8 are now caught.
 - **Secret scan:** clean.
 
 ### Built
