@@ -1,6 +1,6 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-14 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · agla T4.
+**Tareekh:** 2026-12-15 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · agla T5.
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
@@ -183,7 +183,7 @@ Flattrade 1 call / s; zyada history sirf pehli baar.
 | **T1 Golden export** (TRADING) ✅ | `tools/mtfmap_golden.py` + lean check test; golden sets (2 bane, teesra asli daily ke baad) | Python tests green — **ho gaya, 21 naye tests** |
 | **T2 Boxes** ✅ | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map`, branch `claude/mtf-map-t2` | har golden snapshot ka parity green — **ho gaya: 28 snapshots bit-for-bit, 63 tests** |
 | **T3 Live** ✅ | frontier (micro ke bina), interpreter (core) → branch `claude/mtf-map-t3` (T2 ke upar) | toot / state ka parity green — **ho gaya: 28 live runs (1,238 candles) + 240 READY frames, har candle Python jaisa** |
-| **T4 MTF + soch** | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) | reading parity + look-ahead + shabd tests green |
+| **T4 MTF + soch** ✅ | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) → branch `claude/mtf-map-t4` (T3 ke upar) | reading parity + look-ahead + shabd tests green — **ho gaya: 120 readings + 96 scans Python jaisi, line for line; har card par V1–V6 aur shabd; card mein 11 jaan-boojh ki galtiyan, sab pakdi** |
 | **T5 Server** | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) | typecheck + tests; setting OFF = aaj ka output bilkul same |
 | **T6 Web** | chart par W / D / 15m boxes + seedhi, card; (✓ mile to) 👁 chips | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** |
 | **T7 Soch Naksha** | (✓ mile to) rungs Naksha v2 mein, setting ke peeche | tests; setting OFF = Naksha v2 bilkul same |
@@ -239,6 +239,20 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | abhi nahi; T6 ke baad poochhunga |
 | 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T0, T1, T2 aur T3 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
+T0 se T4 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
 dono golden files ke saare 28 snapshots bit-for-bit same. T3: live frontier + interpreter (branch `claude/mtf-map-t3`);
-har live run ki har candle aur har reading ka har READY frame Python jaisa. Agla: T4 (MTF + soch), aapke kehne par.
+har live run ki har candle aur har reading ka har READY frame Python jaisa. T4: teen frame, reading, scan (bina 15m)
+aur Hinglish card (branch `claude/mtf-map-t4`); har reading aur har scan Python jaisa, line for line. Agla: T5 (server),
+production line `claude/box-scan-ft` par (#4), aapke kehne par.
+
+**T4 ke card ke faisle (mere; aapke ✓ ke liye, sab `CARD_PARAMS` mein HYPOTHESIS):**
+
+| Khaana | Kaise bhara |
+|---|---|
+| Box | map ka abhi wala box. Apne TF ki 1 close box ± 0.1 ATR ke bahar = "toota" (aapka V2 / V3, #3); map ka toot (2 close) `Map:` line mein alag naam se |
+| % waqt | frame ki candles mein se kitno ki close box ke andar thi |
+| Rok / Support | map ki seedhi, sirf apne aur bade TF ke kinaare; 2+ TF ek rung mein = "Bada level" (#2); kam pade to 2-2 swings |
+| Paas ke levels ek | production ke 0.15 ATR ki jagah seedhi ka rung (0.5 × 15m ATR; scan mein 0.1 × daily ATR); swings ab bhi 0.15 ATR par ek |
+| Daam | reading ka daam: aakhri 15m close (scan mein quote) |
+| Kachcha / Galat | chhote TF ki close: Week ← Daily, Daily ← 15m, 15m ← 5m. 5m optional; na mile to 15m ka Kachcha / Galat khaali, card yahi likhta hai |
+| Haal ke shabd | map ke status (`WAIT`, `BREAK_ATTEMPT_UP`, …) ka Hinglish mera likha hai |

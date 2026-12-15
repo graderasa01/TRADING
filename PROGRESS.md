@@ -1,5 +1,98 @@
 # PROGRESS
 
+## 2026-12-15 — T4: the three frames, the reading, the scan and the card in chart1
+
+**You said "haan dost T4 shuru kar do". T4 brings the multi-timeframe part of the map into
+chart1: the bars, the frame, the reader, a scan reading without 15m bars, and your
+Hinglish card on the new boxes, with the shabd test.**
+
+TRADING (commit `f5a25f1`):
+
+```
+72 passed   (tests/test_mtfmap_golden.py 30 + tests/test_mtfmap.py 42)
+```
+
+chart1, new branch `claude/mtf-map-t4`, on top of `claude/mtf-map-t3` (commit `3e31954`):
+
+```
+packages/mtf-map   773 passed (231 from T2–T3, 224 reading parity, 43 frame, 233 card, 42 number format)
+pnpm typecheck     green
+pnpm test          running; its result follows in its own note
+```
+
+- **Every reading and every scan matches Python, line for line.**
+  - All 120 readings (60 per golden file) and all 96 scans: every frame's view, lookback,
+    boxes, the ladder, nesting, SIDE and every text line.
+  - The data cut off at a reading's `now` gives the same reading; a scan from the days
+    before the scan date gives the same scan.
+- **The card keeps your rules on every reading and scan.**
+  - V1–V6 hold on all 216 cards: in or out of the box by the frame's own close (± 0.1 ATR),
+    the heading, the galat line and its ↔, kachcha only while the own close is inside,
+    the watch distance, rok above and support below the price, levels only from the
+    frame's own and bigger timeframes, "Bada level" only where two frames meet.
+  - No card line names a trade.
+- **11 deliberate bugs in the card, all caught.** One (the Daily reading the 15m closes of
+  its own last day again) was caught only by the 5m test at first; it now has its own test.
+- **Secret scan:** clean.
+
+### Built
+
+- **TRADING: a scan reading** (`read_scan(mtf, now, quote)`, commit `f5a25f1`).
+  - chart1's scan has daily bars and a live quote, but no 15m bars, and `read()` cannot run
+    without them.
+  - `read_scan` reads W and D against the quote: daily ATR20, rung width
+    `scan_confluence_tol_atr` (new, HYPOTHESIS 0.1) × that ATR, nesting D in W,
+    15m SIDE `NO_MAP`.
+  - With the last 15m close as its quote, a scan's W and D views are the full reading's.
+- **TRADING: golden format 4.** Every reading in full, plus a scans block: 08:45 IST on each
+  reading day, with the last daily close, that ± one daily ATR, and the current daily box's
+  edges as quotes. Everything else is format 3's, value for value.
+- **T4, in chart1:** `packages/mtf-map`.
+  - `src/bars.ts`, `src/params.ts`, `src/frame.ts`, `src/reader.ts` port
+    `src/mtfmap/bars.py`, `params.py`, `frame.py` and `reader.py`, scan included.
+  - `src/num.ts` gains `pyFormat`, Python's float `format` (`,.1f`, `+`, width, align), so
+    the reader's lines match Python character for character.
+  - `src/card.ts` is new: the khaane of your `seekh/11` §5 for every frame, filled from the
+    map: Box (andar / toota, % waqt), Abhi, Aayi, Ja rahi, Rok ⬆ / Support ⬇ (2-2),
+    Agar–to, Galat, Kachcha, Watch, and the map's own two-close toot. Then the jod of §6.
+    Its wording follows production's `box-naksha.ts`.
+  - Every card line goes through the shabd check: BUY / SELL / ENTRY / TARGET / STOP /
+    SIZE / LONG / SHORT / EXIT and the forms of kharido / becho. One of them and the card
+    is not built.
+  - `test/reading-parity.test.ts`, `test/frame.test.ts` (TRADING's `test_mtfmap.py` rules)
+    and `test/card.test.ts`.
+
+### Found
+
+- **The golden market never gives the Daily or the Week a kachcha or galat close** in its
+  last sessions (0 in the last 100 15m closes). The card test makes those bars itself:
+  a 15m close past the Daily's line, a daily close past the Week's, a 5m close past the
+  15m's.
+- **A read at a new moment costs about 0.45 s** on the synthetic market (the 15m frame is
+  rebuilt); a card on top of it costs 20–40 ms; a scan is 3–80 ms. Fine for a 15m chart and
+  for a scan. Not yet tuned.
+- **The Daily's heading follows the live price.** "Ja rahi" compares the price (the last 15m
+  close) with the last swing, as production's card does. So when the price itself goes past
+  the swing, the heading turns; the galat line fires when a smaller close crossed the line
+  and the price came back, or when the line is a box edge.
+
+### Your ✓ needed (card choices, all in `CARD_PARAMS`, HYPOTHESIS)
+
+- % waqt = the share of the frame's closes inside the box.
+- Levels within the ladder's rung width (0.5 × 15m ATR; 0.1 × daily ATR in a scan) are one
+  level, in place of production's 0.15 ATR; swings still join within 0.15 ATR.
+- Toota on one own close beyond the box ± 0.1 ATR (your V2 / V3), beside the map's
+  two-close toot, which the card names separately.
+- Rok / support from the whole ladder, limited to the frame's own and bigger timeframes.
+- "Bada level" = any rung with edges from two or more frames.
+- The card's price is the reading's price; 5m candles are optional.
+- The Hinglish words for the map's statuses are mine.
+
+### Next
+
+- T5, on your word: the server (W / D list, ★, watch, A1–A5 on the new map), behind a
+  setting, on the production line `claude/box-scan-ft` (plan §8 #4).
+
 ## 2026-12-14 — T3: the live frontier and the interpreter in chart1
 
 **You said "haan dost T3 shuru kar do". T3 brings the live part of the map into chart1:
