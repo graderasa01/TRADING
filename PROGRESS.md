@@ -12,9 +12,16 @@ chart1, new branch `claude/mtf-map-t5`, on top of `claude/mtf-map-t4` (commit `d
 packages/mtf-map            784 passed (773 from T4 + 11 box scan)
 boxwatch + box-naksha       2 new (setting on / off) + 3 + 6 unchanged, all green
 pnpm typecheck              green
-pnpm test                   running in the cloud; the result follows in the next commit
+pnpm test                   2509 passed · 2 failed · 5 skipped   (172 files, 20.1 min)
 ```
 
+- **chart1's full suite: nothing new fails.**
+  - The 2 failures are the known stock-delivery NRML tests (`stock-delivery.test.ts:557`
+    and `:622`), the same as on T2, T3, T4 and the deployed line.
+  - The 13 passes more than on T4 (2496) are exactly the new tests: 11 in
+    `boxscan.test.ts` and 2 in `boxwatch-map.test.ts`, in 2 new files.
+  - The suite ran on the tree of `daa7694`, all but a README section and a reflowed code
+    comment, both written while it ran.
 - **Setting off = today's output, exactly.**
   - The existing box tests (`boxwatch.test.ts`, 3; `box-naksha.test.ts`, 6) pass unchanged.
   - The new server test switches off → on → off: the rows of the second "off" equal the
@@ -72,7 +79,8 @@ pnpm test                   running in the cloud; the result follows in the next
   | Watch, at a 5m close | ~6 ms |
 
   TS is slower than Python: a profile puts ~78% of the CPU in decimal.js. But the scan is made
-  once a day, before the open.
+  once a day, before the open. A second run on the idle machine after the suite gave the same
+  within noise: 434 ms, 1.84 ms, 0.82 s, 121 ms (at most 316 ms), 5 ms.
 - **Watch history is 15 sessions, not ~22.** Kite's `ensureHistory` gives at most 15, so the
   15m map's canvas is at most 14 sessions. The frame allows 4–20.
 
