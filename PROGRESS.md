@@ -17,9 +17,15 @@ chart1, new branch `claude/mtf-map-t4`, on top of `claude/mtf-map-t3` (commit `3
 ```
 packages/mtf-map   773 passed (231 from T2–T3, 224 reading parity, 43 frame, 233 card, 42 number format)
 pnpm typecheck     green
-pnpm test          running; its result follows in its own note
+pnpm test          2496 passed · 2 failed · 5 skipped   (170 files, 18.3 min)
 ```
 
+- **chart1's full suite: nothing new fails.**
+  - The 2 failures are the known stock-delivery NRML tests (`stock-delivery.test.ts:557`
+    and `:622`), the same as on T2, T3 and the deployed line.
+  - The 542 passes more than on T3 (1954) are exactly the new tests: 224 + 43 + 233 in
+    3 new files, and 42 in the number test.
+  - The suite ran on the tree of `3e31954`, before the commit.
 - **Every reading and every scan matches Python, line for line.**
   - All 120 readings (60 per golden file) and all 96 scans: every frame's view, lookback,
     boxes, the ladder, nesting, SIDE and every text line.
