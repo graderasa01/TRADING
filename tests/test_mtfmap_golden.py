@@ -1,5 +1,5 @@
 """
-The map's golden file — `tools/mtfmap_golden.py`, steps T1 to T3 of
+The map's golden file — `tools/mtfmap_golden.py`, steps T1 to T4 of
 `CHART1-MAP-PORT-PLAN.md`.
 
 chart1 gets a TypeScript copy of the map, and passes only if it writes the same file.
@@ -7,14 +7,14 @@ So the file itself must be trustworthy. The tests pin five things:
 
 ```
 1. the file    the same input gives the same bytes; it reads back as written; its own
-               candles rebuild its own readings, every snapshot from its canvas and
-               every live run from its bars
+               candles rebuild its own readings and scans, every snapshot from its
+               canvas and every live run from its bars
 2. drift       the synthetic golden's hash: any change to the map's output is a
                deliberate one, and the chart1 port is told
 3. lean        switching off micro, route and corridor (left out of the port)
                changes nothing, and each of them really was called
-4. time        a reading from data cut off at `now` is the reading from all the data;
-               the 15m cut that keeps the file small changes nothing either
+4. time        a reading or a scan from data cut off at `now` is the one from all the
+               data; the 15m cut that keeps the file small changes nothing either
 5. inputs      chart1's candle quality: a gap is synthetic, a forming bar is refused
 ```
 
@@ -37,7 +37,7 @@ from src.domain.models import IST, Candle
 from src.mtfmap.bars import FRAMES, daily, weekly
 from src.mtfmap.frame import MtfMap
 from src.mtfmap.params import MtfParams
-from src.mtfmap.reader import read
+from src.mtfmap.reader import read, read_scan
 from tools import mtfmap_golden as G
 
 #: The synthetic golden over `NOWS` (below), as `dumps()` writes it. When the map's
@@ -45,8 +45,10 @@ from tools import mtfmap_golden as G
 #: `test_the_synthetic_golden_has_not_drifted`. Format 2 (14 Dec) added `float_sum` and
 #: `snapshots`; its readings are the format-1 readings byte for byte (format 1 hashed to
 #: 3e157d4e…8a21). Format 3 (14 Dec) added `live`; without it the file is format 2 byte
-#: for byte (format 2 hashed to fe30182f…51a6).
-GOLDEN_SHA256 = "3fce3bd0bc97d69ac38eb9866e88fd7f23508ed1157d7a4e6f9a93a26cd84e84"
+#: for byte (format 2 hashed to fe30182f…51a6). Format 4 (15 Dec) added `scans`, renamed
+#: a reading's `atr15` to `atr` and gave it `atr_tf` and `scan`; the readings are format
+#: 3's otherwise, value for value (format 3 hashed to 3fce3bd0…4e84).
+GOLDEN_SHA256 = "42e40bd5660fb7c83eee69781505c6928ddf38f824d04442ae3da629054e6f36"
 
 
 @pytest.fixture(scope="module")
@@ -101,7 +103,8 @@ def test_the_file_reads_back_as_written_one_reading_per_line(golden):
     assert json.loads(text) == golden
     lines = text.splitlines()
     reading_lines = [x for x in lines if x.startswith('  {"now_ms":')]
-    assert len(reading_lines) == len(golden["readings"])
+    assert len(reading_lines) == len(golden["readings"]) + len(golden["scans"])
+    assert golden["scans"], "the file has no scan: the port tests none"
     for x in reading_lines:
         json.loads(x.rstrip(","))
     snapshot_lines = [x for x in lines if x.startswith('  {"tf":') and '"nodes":' in x]
@@ -128,6 +131,9 @@ def test_the_files_own_candles_rebuild_its_readings(golden):
     bars = G.candles_from_json(g["candles"], g["symbol"])
     nows = [G.from_ms(r["now_ms"]) for r in g["readings"]]
     assert G.readings(g["symbol"], bars, nows, MtfParams()) == g["readings"]
+    mtf = MtfMap(bars, g["symbol"])
+    assert [G.reading_json(mtf, read_scan(mtf, G.from_ms(x["now_ms"]), Decimal(x["price"])))
+            for x in g["scans"]] == g["scans"]
 
 
 def test_every_snapshot_rebuilds_from_its_own_canvas(golden):
@@ -246,7 +252,7 @@ def test_a_frame_reads_its_state_off_its_own_step_of_the_run(golden):
 
 def test_the_file_says_how_its_floats_were_added(golden):
     assert golden["float_sum"] == G.FLOAT_SUM in ("neumaier", "plain")
-    assert golden["format"] == "mtfmap-golden/3"
+    assert golden["format"] == "mtfmap-golden/4"
 
 
 def test_candles_survive_the_round_trip(cut):
@@ -276,6 +282,31 @@ def test_every_reading_holds_all_three_frames_and_both_sides(golden):
             ids = [b["id"] for b in f["boxes"]]
             assert len(ids) == len(set(ids)), f"{f['tf']} repeats a box id"
             assert sum(b["current"] for b in f["boxes"]) <= 1
+
+
+def test_every_scan_is_a_scan_at_0845_on_a_reading_day_with_its_quotes(golden, nows):
+    """Scans run before the open on the days the readings fall on. Each moment reads
+    the last daily close, that ± one daily ATR on the tick, then the current daily
+    box's edges (when there is one), in that order."""
+    scans = golden["scans"]
+    by_moment: dict[int, list[dict]] = {}
+    for x in scans:
+        assert [f["tf"] for f in x["frames"]] == ["1w", "1d"]
+        assert (x["scan"], x["atr_tf"], x["side"]) == (True, "1d", "NO_MAP")
+        assert x["now"][11:16] == "08:45"
+        by_moment.setdefault(x["now_ms"], []).append(x)
+    days = sorted({n.astimezone(IST).date() for n in nows})
+    assert [G.from_ms(t).date() for t in by_moment] == days
+    bars = G.candles_from_json(golden["candles"], golden["symbol"])
+    for t, group in by_moment.items():
+        day = [k for k in bars["1d"] if k.close_time <= G.from_ms(t)]
+        close, atr = day[-1].c, Decimal(group[0]["atr"])
+        quotes = [Decimal(x["price"]) for x in group]
+        assert quotes[:3] == [close, G.to_tick(close + atr), G.to_tick(close - atr)]
+        d = group[0]["frames"][1]
+        cur = [b for b in d["boxes"] if b["current"]]
+        assert quotes[3:] == ([Decimal(cur[0]["high"]), Decimal(cur[0]["low"])] if cur else [])
+        assert all(x["atr"] == group[0]["atr"] for x in group)
 
 
 def test_the_constants_the_port_must_share_are_written(golden):
@@ -352,6 +383,20 @@ def test_a_reading_is_the_same_from_data_cut_off_at_now(synthetic, nows):
     full_map, short_map = MtfMap(bars, symbol), MtfMap(short, symbol)
     assert (G.reading_json(short_map, read(short_map, now))
             == G.reading_json(full_map, read(full_map, now)))
+
+
+def test_a_scan_is_the_same_from_data_cut_off_at_now(synthetic, nows):
+    """At 08:45 the day's daily bar exists in the full data but not yet in the market.
+    A scan from daily bars that end the evening before is the same scan."""
+    symbol, bars = synthetic
+    now = G.scan_moments(nows)[-1]
+    days = [k for k in bars["1d"] if k.session_date < now.date()]
+    short = MtfMap({"1w": weekly(days), "1d": days}, symbol)
+    full = MtfMap(bars, symbol)
+    assert len(days) < len(bars["1d"]), "the full data has no bar for that day"
+    for q in G.scan_quotes(full, now):
+        assert (G.reading_json(short, read_scan(short, now, q))
+                == G.reading_json(full, read_scan(full, now, q)))
 
 
 def test_the_15m_cut_changes_no_box_no_lookback_and_no_line(synthetic, nows, cut):

@@ -604,7 +604,7 @@ def page(mtf: MtfMap, r: MtfReading, *, synthetic: bool) -> str:
 {banner}
 <h1>{esc(r.symbol)} — weekly, daily and 15m boxes together</h1>
 <p class="sub">{r.now:%A %d %b %Y, %H:%M} IST · price {float(r.price):,.1f} ·
-15m ATR {float(r.atr15):,.0f} · rungs closer than {float(r.tol):,.0f} merge ·
+15m ATR {float(r.atr):,.0f} · rungs closer than {float(r.tol):,.0f} merge ·
 <b>observation only: no signal, no outcome validation</b></p>
 
 <div class="card">

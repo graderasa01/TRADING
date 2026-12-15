@@ -32,6 +32,26 @@ above, FLOOR below. The two sides are never one mixed list.
 Edges of different frames closer than `confluence_tol_atr × 15m ATR20` form one rung.
 A rung that holds more than one frame is a CONFLUENCE. Whether a confluence rung
 behaves any differently from a single edge is **unmeasured**.
+
+## A scan reading: daily bars and a quote
+
+A scan runs over many instruments, before or during a session, on daily bars and the
+live quote. It has no 15m bars, and the reading above cannot run without them: its
+price is the last 15m close and its rung width is in 15m ATR. `read_scan()` is the
+reading for that case:
+
+```
+frames       W and D only                     no 15m frame, so 15m SIDE is NO_MAP
+price        the quote it is given            not a bar: it moves no box
+ATR          the daily ATR20                  the daily frame's, as the 15m one's above
+rung width   scan_confluence_tol_atr × that   HYPOTHESIS, 0.1
+nesting      D in W                           the same containment rule
+```
+
+Every frame is still read at its own last close: at 08:45 the daily frame's last bar
+is yesterday's, and this week's weekly bar does not exist yet. The quote is compared
+with those boxes, as the 15m close is in the full reading. With the quote equal to the
+last 15m close, the W and D views of a scan are the full reading's W and D views.
 """
 
 from __future__ import annotations
@@ -57,6 +77,8 @@ SIDES = frozenset({
     "NO_MAP",
 })
 _FORBIDDEN_RE = re.compile(r"\b(" + "|".join(FORBIDDEN) + r")\b", re.IGNORECASE)
+#: The frames of a scan reading: daily bars and a quote, so no 15m frame.
+SCAN_FRAMES = ("1w", "1d")
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +133,7 @@ class Rung:
     price: Decimal                     # the nearest edge in the rung
     edges: tuple[Edge, ...]
     distance: Decimal                  # magnitude, from price
-    distance_atr: float                # in 15m ATR20
+    distance_atr: float                # in the reading's ATR20 (15m; a scan: daily)
 
     @property
     def frames(self) -> tuple[str, ...]:
@@ -150,14 +172,21 @@ class Rung:
 class MtfReading:
     symbol: str
     now: datetime
-    price: Decimal
-    atr15: Decimal
-    tol: Decimal                       # rung width: confluence_tol_atr × atr15
-    frames: tuple[FrameView, ...]      # W, D, 15m
+    price: Decimal                     # the last 15m close; a scan: the quote
+    atr: Decimal                       # ATR20 of `atr_tf`
+    tol: Decimal                       # rung width: confluence_tol_atr × atr (a scan:
+                                       # scan_confluence_tol_atr × atr)
+    frames: tuple[FrameView, ...]      # W, D, 15m; a scan: W, D
     nesting: tuple[str, ...]
-    nested: bool                       # 15m box ⊂ D box ⊂ W box, all three present
+    nested: bool                       # 15m box ⊂ D box ⊂ W box, all present
     ceilings: tuple[Rung, ...]         # above price, nearest first
     floors: tuple[Rung, ...]           # below price, nearest first
+    scan: bool = False                 # `read_scan`: no 15m frame, price is a quote
+
+    @property
+    def atr_tf(self) -> str:
+        """The frame whose ATR20 the ATR, the rung width and every `distance_atr` use."""
+        return "1d" if self.scan else "15m"
 
     def view(self, tf: str) -> FrameView:
         return next(v for v in self.frames if v.tf == tf)
@@ -165,8 +194,8 @@ class MtfReading:
     @property
     def side(self) -> str:
         """Which way the 15m last went. The answer to *"15m kis side ja raha hai"*."""
-        v = self.view("15m")
-        if v.where == "NO_MAP":
+        v = next((v for v in self.frames if v.tf == "15m"), None)
+        if v is None or v.where == "NO_MAP":
             return "NO_MAP"
         if v.last_break is None or v.holding is None:
             return "NO_BREAK"
@@ -184,12 +213,14 @@ class MtfReading:
         return self.ceilings[0] if self.ceilings else None
 
     def lines(self) -> list[str]:
-        out = [f"MTF MAP  {self.symbol}  {self.now:%Y-%m-%d %H:%M}   price "
-               f"{float(self.price):,.1f}   15m ATR {float(self.atr15):,.0f}   "
-               f"rung width {float(self.tol):,.0f}",
+        price = (f"scan (no 15m frame)   quote {float(self.price):,.1f}   D ATR"
+                 if self.scan else f"price {float(self.price):,.1f}   15m ATR")
+        out = [f"MTF MAP  {self.symbol}  {self.now:%Y-%m-%d %H:%M}   {price} "
+               f"{float(self.atr):,.0f}   rung width {float(self.tol):,.0f}",
                "WHERE"]
         out += ["  " + _where_line(v, self.price) for v in self.frames]
-        out.append(f"15m SIDE  {self.side}")
+        out.append(f"15m SIDE  {self.side}" + ("  (a scan has no 15m frame)" if self.scan
+                                                 else ""))
         f, c = self.floor, self.ceiling
         out.append("  resting on  " + (f"{f.text().strip()}  ({-float(f.distance):+,.0f})"
                                        if f else "— nothing below in view"))
@@ -225,14 +256,43 @@ def read(mtf: MtfMap, now: datetime | None = None) -> MtfReading:
     if not m15.visible:
         raise ValueError(f"no 15m bar has closed by {now}")
     price = m15.visible[-1].c
-    atr15 = (m15.state.atr if m15.ready and m15.state is not None
-             else atr_at(m15.visible, len(m15.visible) - 1))
-    tol = mtf.params.confluence_tol_atr * atr15
+    atr = _atr(m15)
+    tol = mtf.params.confluence_tol_atr * atr
     views = tuple(_view(f, price) for f in frames)
     nesting, nested = _nesting(frames, views, mtf.params.confluence_tol_atr, price)
-    ceilings, floors = _ladder(frames, price, atr15, tol, mtf.params.ladder_per_frame)
-    return MtfReading(mtf.symbol, now, price, atr15, tol, views, nesting, nested,
+    ceilings, floors = _ladder(frames, price, atr, tol, mtf.params.ladder_per_frame)
+    return MtfReading(mtf.symbol, now, price, atr, tol, views, nesting, nested,
                       ceilings, floors)
+
+
+def read_scan(mtf: MtfMap, now: datetime, quote: Decimal) -> MtfReading:
+    """A scan's reading at `now`: the weekly and daily frames, against `quote`.
+
+    Uses only bars closed by `now`; 15m bars, if the map has any, are not read. The
+    quote is where price is; it changes no box, no lookback and no break. See the
+    module docstring.
+    """
+    if not isinstance(quote, Decimal) or not quote.is_finite() or quote <= ZERO:
+        raise ValueError(f"a quote is a positive finite Decimal, got {quote!r}")
+    frames = [mtf.frame(tf, now) for tf in SCAN_FRAMES]
+    day = frames[-1]
+    if not day.visible:
+        raise ValueError(f"no daily bar has closed by {now}")
+    atr = _atr(day)
+    tol = mtf.params.scan_confluence_tol_atr * atr
+    views = tuple(_view(f, quote) for f in frames)
+    nesting, nested = _nesting(frames, views, mtf.params.confluence_tol_atr, quote)
+    ceilings, floors = _ladder(frames, quote, atr, tol, mtf.params.ladder_per_frame)
+    return MtfReading(mtf.symbol, now, quote, atr, tol, views, nesting, nested,
+                      ceilings, floors, scan=True)
+
+
+def _atr(frame: Frame) -> Decimal:
+    """The frame's ATR20 at its last close: its interpreter's when it has a map, else
+    straight off its closed bars."""
+    if frame.ready and frame.state is not None:
+        return frame.state.atr
+    return atr_at(frame.visible, len(frame.visible) - 1)
 
 
 def _view(frame: Frame, price: Decimal) -> FrameView:
@@ -278,9 +338,10 @@ def _nesting(frames: list[Frame], views: tuple[FrameView, ...], mult: Decimal,
     out: list[str] = []
     nested = True
     boxes = [v.box for v in views]
-    for i in range(len(FRAMES) - 1, 0, -1):            # 15m in D, then D in W
+    tags = [TAG[v.tf] for v in views]
+    for i in range(len(views) - 1, 0, -1):             # 15m in D, then D in W
         child, parent = boxes[i], boxes[i - 1]
-        cname, pname = TAG[FRAMES[i]], TAG[FRAMES[i - 1]]
+        cname, pname = tags[i], tags[i - 1]
         if child is None or parent is None:
             nested = False
             if child is None and parent is not None:
@@ -316,7 +377,7 @@ def _against(price: Decimal, box: Box) -> str:
     return "INSIDE"
 
 
-def _ladder(frames: list[Frame], price: Decimal, atr15: Decimal, tol: Decimal,
+def _ladder(frames: list[Frame], price: Decimal, atr: Decimal, tol: Decimal,
             per_frame: int) -> tuple[tuple[Rung, ...], tuple[Rung, ...]]:
     above: list[Edge] = []
     below: list[Edge] = []
@@ -333,7 +394,7 @@ def _ladder(frames: list[Frame], price: Decimal, atr15: Decimal, tol: Decimal,
                     key=lambda e: (price - e.price, e.box_id))
         above += _nearest_groups(up, tol, per_frame)
         below += _nearest_groups(dn, tol, per_frame)
-    return _rungs(above, price, tol, atr15), _rungs(below, price, tol, atr15)
+    return _rungs(above, price, tol, atr), _rungs(below, price, tol, atr)
 
 
 def _nearest_groups(edges: list[Edge], tol: Decimal, n: int) -> list[Edge]:
@@ -353,7 +414,7 @@ def _nearest_groups(edges: list[Edge], tol: Decimal, n: int) -> list[Edge]:
 
 
 def _rungs(edges: list[Edge], price: Decimal, tol: Decimal,
-           atr15: Decimal) -> tuple[Rung, ...]:
+           atr: Decimal) -> tuple[Rung, ...]:
     """Merge edges from all frames into rungs, nearest first. The nearest edge of each
     rung anchors it and nothing chains: an edge joins a rung only if it lies within
     `tol` of that rung's anchor."""
@@ -370,7 +431,7 @@ def _rungs(edges: list[Edge], price: Decimal, tol: Decimal,
     for r in rungs:
         dist = abs(r[0].price - price)
         out.append(Rung(r[0].price, tuple(r), dist,
-                        float(dist / atr15) if atr15 > ZERO else 0.0))
+                        float(dist / atr) if atr > ZERO else 0.0))
     return tuple(out)
 
 

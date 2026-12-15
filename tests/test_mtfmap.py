@@ -1,13 +1,15 @@
 """
 The multi-timeframe box map — `src/mtfmap`, `MTF-MAP.md`, D-032.
 
-The tests pin four things:
+The tests pin five things:
 
 ```
 1. bars      each frame is an exact fold of the one below it
 2. time      each frame exists only at its own closes, and nothing reads ahead
 3. limits    the canvas reaches back to the parent's flow, inside its min and max
 4. words     the reading describes geography; it never names a trade
+5. scan      daily bars and a quote, no 15m frame: the full reading's W and D, and
+             nothing read ahead either
 ```
 
 Most fixtures are the SYNTHETIC market in `tools/mtfmap_synthetic.py`. It is not Bank
@@ -17,6 +19,7 @@ scales, which is what these tests need.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -29,7 +32,8 @@ from src.livemap.interpreter import FORBIDDEN
 from src.mtfmap.bars import daily, fifteen_minute, fold, period_of, visible, weekly
 from src.mtfmap.frame import INSUFFICIENT, READY, Box, Frame, MtfMap, freeze_index
 from src.mtfmap.params import FrameSpec, MtfConfigError, MtfParams
-from src.mtfmap.reader import SIDES, Edge, FrameView, _nearest_groups, _nesting, _rungs, read
+from src.mtfmap.reader import (SCAN_FRAMES, SIDES, Edge, FrameView, _nearest_groups, _nesting,
+                               _rungs, read, read_scan)
 from tools.mtfmap_synthetic import SYMBOL, synthetic_15m
 
 D = Decimal
@@ -370,8 +374,6 @@ def test_a_forbidden_word_in_any_line_is_refused(mtf):
 def test_the_page_never_names_a_trade_and_says_it_is_synthetic(mtf):
     """The chart page holds more words than `lines()`: the steps, the tables and the
     hover titles. None of them may name a trade either."""
-    import re
-
     from tools.mtfmap import page
 
     doc = page(mtf, read(mtf), synthetic=True)
@@ -409,7 +411,112 @@ def test_each_frame_reports_todays_price_against_its_own_box(mtf):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 5. config
+# 5. a scan reading
+# ─────────────────────────────────────────────────────────────────────────────
+def _scan_moments(m15) -> list[datetime]:
+    """15m closes where look-ahead or a wrong frame would show: mid-session, the
+    session's last bar, a Monday's first bar and a Friday's last bar."""
+    mondays = [k for k in m15
+               if k.open_time.weekday() == 0 and (k.open_time.hour, k.open_time.minute) == (9, 15)]
+    fridays = [k for k in m15
+               if k.open_time.weekday() == 4 and (k.close_time.hour, k.close_time.minute) == (15, 30)]
+    return [m15[-12].close_time, m15[-1].close_time, mondays[-1].close_time,
+            fridays[-1].close_time]
+
+
+def test_a_scan_with_the_15m_close_as_its_quote_sees_what_the_full_reading_sees(m15, mtf):
+    """The scan is the same map: with the last 15m close as its quote, its W and D
+    views and its D-in-W nesting are the full reading's, field for field."""
+    for now in _scan_moments(m15):
+        full = read(mtf, now)
+        scan = read_scan(mtf, now, full.price)
+        assert scan.frames == full.frames[:2], f"W and D differ at {now}"
+        assert [v.tf for v in scan.frames] == list(SCAN_FRAMES)
+        assert scan.nesting[-1] == full.nesting[-1]          # the D-in-W line
+        assert scan.scan and not full.scan
+        assert (scan.atr_tf, full.atr_tf) == ("1d", "15m")
+        assert scan.side == "NO_MAP"
+        assert scan.atr == mtf.frame("1d", now).state.atr
+
+
+def test_the_scan_rung_width_is_its_own_param_times_the_daily_atr(mtf):
+    now = mtf.latest_time()
+    s = read_scan(mtf, now, read(mtf, now).price)
+    assert s.tol == MtfParams().scan_confluence_tol_atr * s.atr
+    assert s.ceilings and s.floors
+    for rung in s.ceilings + s.floors:
+        assert rung.distance_atr == float(rung.distance / s.atr)
+    wide = MtfMap(mtf.bars, SYMBOL, MtfParams(scan_confluence_tol_atr=D("0.5")))
+    assert read_scan(wide, now, s.price).tol == D("0.5") * s.atr
+
+
+def test_a_scan_reads_no_15m_bar(m15, mtf):
+    """A scan is built from daily bars alone. A map that has no 15m series gives the
+    same scan, line for line."""
+    d = daily(m15)
+    alone = MtfMap({"1d": d, "1w": weekly(d)}, SYMBOL)
+    for now in _scan_moments(m15):
+        q = read(mtf, now).price
+        assert read_scan(alone, now, q) == read_scan(mtf, now, q)
+
+
+def test_a_scan_before_the_open_does_not_see_that_days_bar(m15, mtf):
+    """At 08:45 today's daily bar is in the full data (the fixture holds the whole
+    session) but must not be read: the scan equals one over data that ends yesterday.
+    On a Monday, last week's weekly bar has just appeared."""
+    days = sorted({k.session_date for k in m15})
+    mondays = [x for x in days if x.weekday() == 0]
+    for day in (days[-1], mondays[-1]):
+        now = at(day, 8, 45)
+        before = [k for k in m15 if k.session_date < day]
+        d = daily(before)
+        cut = MtfMap({"1d": d, "1w": weekly(d)}, SYMBOL)
+        q = before[-1].c
+        assert read_scan(mtf, now, q).lines() == read_scan(cut, now, q).lines()
+        v = read_scan(mtf, now, q).view("1d")
+        assert v.as_of == at(days[days.index(day) - 1], 15, 30)
+    monday = mtf.frame("1w", at(mondays[-1], 8, 45))
+    friday = mtf.frame("1w", at(mondays[-1], 8, 45) - timedelta(days=3))
+    assert len(monday.visible) == len(friday.visible) + 1
+
+
+def test_the_quote_moves_no_box(mtf):
+    """Two quotes at one moment: every frame is the same object; only where price is
+    differs, and each ladder side stays on its own side of its quote."""
+    now = mtf.latest_time()
+    box = mtf.frame("1d", now).current_box()
+    assert box is not None, "the fixture has no current daily box: the test proves little"
+    low, high = read_scan(mtf, now, box.low - 1), read_scan(mtf, now, box.high + 1)
+    assert low.view("1d").where == "BELOW" and high.view("1d").where == "ABOVE"
+    assert low.view("1d").box == high.view("1d").box == box
+    for r in (low, high):
+        assert all(e.price > r.price for rung in r.ceilings for e in rung.edges)
+        assert all(e.price <= r.price for rung in r.floors for e in rung.edges)
+    on_edge = read_scan(mtf, now, box.high)
+    assert on_edge.view("1d").where == "INSIDE" and on_edge.view("1d").position == 1
+    assert any(e.price == box.high for e in on_edge.floors[0].edges)
+
+
+def test_a_scan_refuses_a_bad_quote_and_a_moment_with_no_daily_bar(m15, mtf):
+    now = mtf.latest_time()
+    for bad in (55000.5, D("0"), D("-1"), D("NaN"), D("Infinity"), None):
+        with pytest.raises(ValueError, match="positive finite Decimal"):
+            read_scan(mtf, now, bad)
+    with pytest.raises(ValueError, match="no daily bar"):
+        read_scan(mtf, m15[0].open_time, D("55000"))
+
+
+def test_a_scan_never_names_a_trade(m15, mtf):
+    now = mtf.latest_time()
+    close = read(mtf, now).price
+    for q in (close, close - 900, close + 900, close - 4000, close + 4000):
+        text = " ".join(read_scan(mtf, now, q).lines())
+        hit = re.search(r"\b(" + "|".join(FORBIDDEN) + r")\b", text, re.IGNORECASE)
+        assert hit is None, f"the scan said {hit.group(0)!r}"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. config
 # ─────────────────────────────────────────────────────────────────────────────
 class _Cfg:
     def __init__(self, values: dict) -> None:
@@ -434,6 +541,11 @@ def test_the_map_refuses_to_gate_trades():
         MtfParams.from_config(_Cfg({"mtfmap.gates_trades": True}))
     with pytest.raises(MtfConfigError, match="must be false"):
         MtfParams.from_config(_Cfg({"mtfmap.gates_trades": None}))
+
+
+def test_the_scan_rung_width_must_not_be_negative():
+    with pytest.raises(MtfConfigError, match="scan_confluence_tol_atr"):
+        MtfParams(scan_confluence_tol_atr=D("-0.1"))
 
 
 def test_lookback_limits_must_be_ordered():

@@ -506,3 +506,8 @@ mtfmap:
   # rung of the ladder, and that rung is marked CONFLUENCE.
   confluence_tol_atr: 0.5        # HYPOTHESIS
   ladder_per_frame: 3            # HYPOTHESIS — edges per side, per timeframe
+  # A scan reading (daily bars and a quote, no 15m frame) merges edges closer than this
+  # × the DAILY ATR20 into one rung, meant to come close to 0.5 × 15m ATR20 in price. On
+  # the two golden sets the daily ATR20 was 3.7× / 4.4× the 15m one (medians), so 0.1 is
+  # a little narrower there (0.37–0.44 × 15m ATR). Not tuned.
+  scan_confluence_tol_atr: 0.1   # HYPOTHESIS

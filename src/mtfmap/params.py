@@ -48,12 +48,19 @@ class MtfParams:
     confluence_tol_atr: Decimal = Decimal("0.5")
     #: Edges per side, per timeframe, in the merged ladder.
     ladder_per_frame: int = 3
+    #: A scan reading (`reader.read_scan`) has no 15m frame, so its rung width is this
+    #: × the DAILY ATR20, meant to come close to the full reading's 0.5 × 15m ATR20 in
+    #: price. On the two golden sets the daily ATR20 was 3.7× and 4.4× the 15m one
+    #: (medians), so 0.1 is 0.37–0.44 × 15m ATR there: a little narrower. Not tuned.
+    scan_confluence_tol_atr: Decimal = Decimal("0.1")
 
     def __post_init__(self) -> None:
         if self.confluence_tol_atr < 0:
             raise MtfConfigError("confluence_tol_atr must not be negative")
         if self.ladder_per_frame < 1:
             raise MtfConfigError("ladder_per_frame must be at least 1")
+        if self.scan_confluence_tol_atr < 0:
+            raise MtfConfigError("scan_confluence_tol_atr must not be negative")
 
     def spec(self, tf: str) -> FrameSpec:
         return {"1w": self.weekly, "1d": self.daily, "15m": self.m15}[tf]
@@ -73,4 +80,5 @@ class MtfParams:
             m15=FrameSpec("15m", int(cfg.get("mtfmap.m15.lookback_min_bars")),
                           int(cfg.get("mtfmap.m15.lookback_max_bars"))),
             confluence_tol_atr=Decimal(str(cfg.get("mtfmap.confluence_tol_atr"))),
-            ladder_per_frame=int(cfg.get("mtfmap.ladder_per_frame")))
+            ladder_per_frame=int(cfg.get("mtfmap.ladder_per_frame")),
+            scan_confluence_tol_atr=Decimal(str(cfg.get("mtfmap.scan_confluence_tol_atr"))))

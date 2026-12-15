@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 mtfmap_golden.py — the multi-timeframe map's output as JSON, for another
-implementation to match exactly. Steps T1, T2 and T3 of `CHART1-MAP-PORT-PLAN.md`.
+implementation to match exactly. Steps T1 to T4 of `CHART1-MAP-PORT-PLAN.md`.
 
     python tools/mtfmap_golden.py --synthetic
     python tools/mtfmap_golden.py --chart1 PATH/kite-nifty-bank-1m-60d.json
@@ -22,7 +22,7 @@ must produce the same file. A box id or an edge that differs is a failing test t
 ## The file
 
 ```
-format      "mtfmap-golden/3"
+format      "mtfmap-golden/4"
 float_sum   how this Python's sum() adds floats: "neumaier" (3.12 and later) or "plain"
 params      the MtfParams the map ran with
 constants   every scalar constant of the ported modules, by module
@@ -41,11 +41,16 @@ live        for every snapshot, its live frontier (step T3): tf, from_ms, bars, 
                               the micro view) and the interpreter's state (where price
                               is, the break levels, status, market state, arrival)
 readings    one per moment ("now"), each a 15m close:
-              price, atr15, tol, side, nested, nesting
+              price, atr (of atr_tf: "15m"), tol, scan (false), side, nested, nesting
               frames      1w, 1d, 15m: status, lookback, freeze, boxes, last_break,
                           state, view
               ceilings / floors   rungs, nearest first, with their edges
               lines       the reader's own text
+scans       scan readings (step T4): `read_scan(map, now, quote)`, no 15m frame, the
+            price a quote. One moment per day the readings fall on, 08:45 IST, before
+            that day's daily bar exists; quotes: the last daily close, that ± one daily
+            ATR20 (to a 0.05 tick), and the edges of the daily frame's current box.
+            The same shape as a reading, with atr_tf "1d", scan true, frames 1w, 1d.
 ```
 
 Times are epoch milliseconds (UTC); the map itself works in Asia/Kolkata. Prices and
@@ -82,6 +87,12 @@ pool, and `pool_at_end` is taken on the last bar, where both agree.
 The state leaves out what the port leaves out: the references, the next zones above and
 below, the space to them, the route and the corridor. The map's own output reads none of
 them (the reader takes the status, the market state, the arrival and the ATR).
+
+## A scan, rebuilt
+
+`read_scan(map, now, quote)` on a map of the file's candles gives each scan again, with
+`now` from `now_ms` and the quote from `price`. A scan reads the weekly and daily frames
+only, so the 15m cut cannot touch it.
 
 ## Lean check
 
@@ -126,7 +137,7 @@ import sys
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal, getcontext
+from decimal import ROUND_HALF_EVEN, Decimal, getcontext
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -151,11 +162,11 @@ from src.livemap.interpreter import Interpreter, MapState  # noqa: E402
 from src.mtfmap.bars import FRAMES, daily, fifteen_minute, visible, weekly  # noqa: E402
 from src.mtfmap.frame import Box, Break, Frame, Lookback, MtfMap, freeze_index  # noqa: E402
 from src.mtfmap.params import MtfParams  # noqa: E402
-from src.mtfmap.reader import Edge, FrameView, MtfReading, Rung, read  # noqa: E402
+from src.mtfmap.reader import Edge, FrameView, MtfReading, Rung, read, read_scan  # noqa: E402
 
-FORMAT = "mtfmap-golden/3"
+FORMAT = "mtfmap-golden/4"
 ABOUT = ("TRADING src/mtfmap output, for the chart1 port to match exactly "
-         "(CHART1-MAP-PORT-PLAN.md, T1 to T3). Observation only: nothing here is a "
+         "(CHART1-MAP-PORT-PLAN.md, T1 to T4). Observation only: nothing here is a "
          "signal.")
 
 #: How `sum()` adds floats here. Python 3.12 made it compensated (Neumaier), so a sum of
@@ -181,6 +192,11 @@ LEAN_OFF: tuple[tuple[str, Any], ...] = (
 #: chart1's candle quality → is the bar real? Anything not listed is refused.
 CHART1_REAL = {"LIVE": True, "BACKFILL": True, "HISTORICAL": True,
                "SYNTHETIC": False, "GAP": False}
+
+#: When the file's scans run: before the open, so that day's daily bar is not visible.
+SCAN_TIME = time(8, 45)
+#: The scans' quotes are rounded to this tick, like a quote from a broker.
+QUOTE_TICK = Decimal("0.05")
 
 #: 15m bars kept before each reading's freeze point, beyond the 15m frame's maximum
 #: canvas. One bar more than the maximum already keeps every lookback rule as it is; the
@@ -375,8 +391,8 @@ def frame_json(f: Frame, v: FrameView) -> dict[str, Any]:
 def reading_json(mtf: MtfMap, r: MtfReading) -> dict[str, Any]:
     return {
         "now_ms": ms(r.now), "now": r.now.astimezone(IST).isoformat(),
-        "price": dec(r.price), "atr15": dec(r.atr15), "tol": dec(r.tol),
-        "side": r.side, "nested": r.nested, "nesting": list(r.nesting),
+        "price": dec(r.price), "atr": dec(r.atr), "atr_tf": r.atr_tf, "tol": dec(r.tol),
+        "scan": r.scan, "side": r.side, "nested": r.nested, "nesting": list(r.nesting),
         "frames": [frame_json(mtf.frame(v.tf, r.now), v) for v in r.frames],
         "ceilings": [rung_json(x) for x in r.ceilings],
         "floors": [rung_json(x) for x in r.floors],
@@ -390,6 +406,42 @@ def readings(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[d
     had different code switched on. Pass `mtf` to read one you hold."""
     mtf = mtf or MtfMap(bars, symbol, params)
     return [reading_json(mtf, read(mtf, now)) for now in nows]
+
+
+def scan_moments(nows: Sequence[datetime]) -> list[datetime]:
+    """08:45 IST on every day the readings fall on, oldest first."""
+    days = sorted({n.astimezone(IST).date() for n in nows})
+    return [datetime.combine(d, SCAN_TIME, tzinfo=IST) for d in days]
+
+
+def to_tick(x: Decimal) -> Decimal:
+    return (x / QUOTE_TICK).to_integral_value(rounding=ROUND_HALF_EVEN) * QUOTE_TICK
+
+
+def scan_quotes(mtf: MtfMap, now: datetime) -> list[Decimal]:
+    """The quotes a scan at `now` is read with: the last daily close, that ± one daily
+    ATR20 on the tick, and both edges of the daily frame's current box, which put the
+    quote exactly on an edge. Positive and distinct, in that order."""
+    day = mtf.frame("1d", now)
+    if not day.visible:
+        return []
+    close = day.visible[-1].c
+    atr = read_scan(mtf, now, close).atr
+    quotes = [close, to_tick(close + atr), to_tick(close - atr)]
+    box = day.current_box()
+    if box is not None:
+        quotes += [box.high, box.low]
+    out: list[Decimal] = []
+    for q in quotes:
+        if q > 0 and q not in out:
+            out.append(q)
+    return out
+
+
+def scans(mtf: MtfMap, nows: Sequence[datetime]) -> list[dict[str, Any]]:
+    """Every scan reading of the file: each moment of `scan_moments`, each quote."""
+    return [reading_json(mtf, read_scan(mtf, now, q))
+            for now in scan_moments(nows) for q in scan_quotes(mtf, now)]
 
 
 def plain(value: Any) -> Any:
@@ -508,7 +560,8 @@ def params_json(p: MtfParams) -> dict[str, Any]:
             "daily": [p.daily.lookback_min_bars, p.daily.lookback_max_bars],
             "m15": [p.m15.lookback_min_bars, p.m15.lookback_max_bars],
             "confluence_tol_atr": str(p.confluence_tol_atr),
-            "ladder_per_frame": p.ladder_per_frame}
+            "ladder_per_frame": p.ladder_per_frame,
+            "scan_confluence_tol_atr": str(p.scan_confluence_tol_atr)}
 
 
 def _const_json(value: Any) -> Any:
@@ -564,6 +617,7 @@ def golden(symbol: str, bars: Mapping[str, Sequence[Candle]], nows: Sequence[dat
         "snapshots": snapshots(mtf, nows),
         "live": live_runs(mtf, nows),
         "readings": reads,
+        "scans": scans(mtf, nows),
     }
 
 
@@ -624,17 +678,18 @@ def _runs(runs: Sequence[Mapping[str, Any]], indent: str) -> str:
 
 
 def dumps(g: Mapping[str, Any]) -> str:
-    """The file: one key per line at the top, one candle, one snapshot, one live step
-    and one reading per line."""
+    """The file: one key per line at the top, one candle, one snapshot, one live step,
+    one reading and one scan per line."""
     head = [f" {json.dumps(k)}: {_one(v)}" for k, v in g.items()
-            if k not in ("candles", "snapshots", "live", "readings")]
+            if k not in ("candles", "snapshots", "live", "readings", "scans")]
     series = [f"  {json.dumps(tf)}: {_rows(rows, '  ')}"
               for tf, rows in g["candles"].items()]
     text = ("{\n" + ",\n".join(head) + ",\n"
             ' "candles": {\n' + ",\n".join(series) + "\n },\n"
             f' "snapshots": {_rows(g["snapshots"], " ")},\n'
             f' "live": {_runs(g["live"], " ")},\n'
-            f' "readings": {_rows(g["readings"], " ")}\n}}\n')
+            f' "readings": {_rows(g["readings"], " ")},\n'
+            f' "scans": {_rows(g["scans"], " ")}\n}}\n')
     if json.loads(text) != g:
         raise AssertionError("the written file does not read back as the golden")
     return text
@@ -704,7 +759,7 @@ def main(argv: list[str] | None = None) -> int:
     g = golden(symbol, bars, nows, source=source, params=params,
                synthetic=bool(args.synthetic),
                made_with={"sessions": args.sessions, "days": args.days})
-    for r in g["readings"]:
+    for r in g["readings"] + g["scans"]:
         print(_summary(r))
     text = dumps(g)
     last = nows[-1].astimezone(IST)
@@ -713,8 +768,8 @@ def main(argv: list[str] | None = None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     steps = sum(len(run["steps"]) for run in g["live"])
-    print(f"\nwrote {out}  ({len(g['readings'])} readings, {len(g['snapshots'])} "
-          f"snapshots, {steps} live steps, {len(text) // 1024} KiB, "
+    print(f"\nwrote {out}  ({len(g['readings'])} readings, {len(g['scans'])} scans, "
+          f"{len(g['snapshots'])} snapshots, {steps} live steps, {len(text) // 1024} KiB, "
           f"sha256 {digest(text)[:16]})")
     return 0
 

@@ -170,6 +170,34 @@ both facts:
 such as entry, exit, stop, target, buy, sell and size. The chart page is checked the same
 way, including its hover titles.
 
+### A scan reading: daily bars and a quote
+
+A scan looks at many instruments before or during a session. It has daily bars and the
+live quote, but no 15m bars. `read()` cannot run without 15m bars, because its price is
+the last 15m close and its rung width is in 15m ATR. `read_scan(mtf, now, quote)` is the
+reading for that case:
+
+| | full reading `read()` | scan `read_scan()` |
+|---|---|---|
+| frames | W, D, 15m | W, D |
+| price | the last 15m close | the quote (it moves no box) |
+| ATR | 15m ATR20 | daily ATR20 |
+| rung width | `confluence_tol_atr` (0.5) × that ATR | `scan_confluence_tol_atr` (0.1) × that ATR |
+| 15m SIDE | UP / DOWN / BACK_INSIDE / NO_BREAK / NO_MAP | NO_MAP |
+| nesting | 15m in D, D in W | D in W |
+
+Everything else is the same code. Each frame is still read at its own last close. At
+08:45 the daily frame's last bar is yesterday's, and this week's weekly bar does not
+exist yet. With the last 15m close as its quote, a scan's W and D views are the full
+reading's W and D views, field for field (`tests/test_mtfmap.py`).
+
+`scan_confluence_tol_atr = 0.1` is a HYPOTHESIS. It is meant to give about the same rung
+width in price as 0.5 × 15m ATR20. The two golden sets do not quite agree with that. The
+daily ATR20 there was 3.7× the 15m ATR20 (synthetic) and 4.4× (Bank Nifty, 39 sessions),
+as medians over 60 moments. So the scan's rungs are 0.37–0.44 × 15m ATR wide: a little
+narrower than the full reading's. The value is left as written, because it has not been
+tuned on anything.
+
 ---
 
 ## 6. The chart
@@ -284,6 +312,10 @@ python tools/mtfmap_golden.py --synthetic --lean-check
     reading (all but the micro view) and the interpreter's state, then the finalised,
     current and left nodes and the pool at the end. Every shorter window is a prefix of
     it, because the frontier is causal;
+  - scan readings (format 4, for step T4): `read_scan` at 08:45 IST on every day the
+    moments fall on. The quotes are the last daily close, that ± one daily ATR20 (on a
+    0.05 tick), and the two edges of the daily frame's current box, which put the quote
+    exactly on an edge;
   - the params, every constant of the ported modules, the decimal context, and how this
     Python adds floats in `sum()` (`float_sum`: 3.12 and later use a compensated sum).
 - **Moments:** every 15m close of the last 2 sessions, and the last close of the 10
@@ -299,19 +331,21 @@ python tools/mtfmap_golden.py --synthetic --lean-check
   fails if one of the three stops being called, because then switching it off would prove
   nothing.
 
-Runs on 14 Dec 2026 (format 3, with live runs; without them the file is format 2 byte for
-byte, and format 1 had the same readings):
+Runs on 15 Dec 2026 (format 4, with scans). Format 4 also renamed a reading's `atr15` to
+`atr` and added `atr_tf` and `scan`. Apart from those keys the readings, snapshots and
+live runs are format 3's, value for value; format 3 added the live runs to format 2, and
+format 1 had the same readings.
 
-| set | readings | snapshots | live candles | W | D | 15m | size |
-|---|---|---|---|---|---|---|---|
-| synthetic | 60 | 16 | 638 | READY | READY | READY | 1,935 KiB |
-| chart1 Bank Nifty, 39 sessions of 1m | 60 | 12 | 600 | INSUFFICIENT | INSUFFICIENT | READY | 1,307 KiB |
+| set | readings | scans | snapshots | live candles | W | D | 15m | size |
+|---|---|---|---|---|---|---|---|---|
+| synthetic | 60 | 60 | 16 | 638 | READY | READY | READY | 2,242 KiB |
+| chart1 Bank Nifty, 39 sessions of 1m | 60 | 36 | 12 | 600 | INSUFFICIENT | INSUFFICIENT | READY | 1,365 KiB |
 
 The Bank Nifty recording is too short for the daily frame (60 bars before its freeze
 point) and the weekly frame (52). A set with all three frames READY on real data needs
 real daily bars. chart1's daily cache (`DAILY_KEEP = 320`) holds enough, though only just
-for the weekly frame. It also needs some 15m bars, because a reading's price is the last
-15m close: the reader does not run without one.
+for the weekly frame. For full readings it also needs some 15m bars, because their price
+is the last 15m close. Scans need daily bars only.
 
 ---
 
@@ -322,10 +356,10 @@ for the weekly frame. It also needs some 15m bars, because a reading's price is 
 | `src/mtfmap/bars.py` | folds, visibility, the parent period |
 | `src/mtfmap/params.py` | `MtfParams` from `config/params.yaml → mtfmap`; refuses `gates_trades: true` |
 | `src/mtfmap/frame.py` | `Frame`, `MtfMap`, freeze point, flow-anchored lookback |
-| `src/mtfmap/reader.py` | `read()` → `MtfReading`: where, side, nesting, ladder, `lines()` |
+| `src/mtfmap/reader.py` | `read()` → `MtfReading`: where, side, nesting, ladder, `lines()`; `read_scan()` for daily bars and a quote (§5) |
 | `tools/mtfmap.py` | the chart page |
 | `tools/mtfmap_synthetic.py` | the synthetic market for the demo and the tests |
-| `tests/test_mtfmap.py` | bars, time, limits, reading, config |
+| `tests/test_mtfmap.py` | bars, time, limits, reading, scan, config |
 | `tools/mtfmap_golden.py` | the golden file for the chart1 port (§9) |
 | `tests/test_mtfmap_golden.py` | the file, drift, lean check, time, chart1's inputs |
 | `tests/test_livemap_quarantine.py` | no trading module imports `mtfmap`, and `mtfmap` imports none |
