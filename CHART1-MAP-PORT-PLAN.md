@@ -1,6 +1,6 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-15 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · T5 ✅ (nayi branch `claude/mtf-map-t5`, setting `map` ke peeche) · agla T6.
+**Tareekh:** 2026-12-15 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · T5 ✅ (nayi branch `claude/mtf-map-t5`, setting `map` ke peeche) · T6 ✅ (nayi branch `claude/mtf-map-t6`, wahi setting; **aapke chart par verify baaki**) · agla: aapka verify, phir #5 ka sawaal.
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
@@ -173,6 +173,8 @@ Flattrade 1 call / s; zyada history sirf pehli baar.
 bars waisa hi). Watch: Kite se 15 sessions ki 1m (`ensureHistory` 15 se zyada nahi deta), to 15m canvas 14 session tak,
 ~22 nahi. Flattrade par `ensureHistory` nahi chalta: wahan sirf warm-up (default 3 sessions, `KITE_WARMUP_SESSIONS`),
 aur 15m map ko pichhle 5 sessions + aaj chahiye, to wahan 15m "history kam" rahega (T6 se pehle aapka faisla).
+**T6 mein:** jawab nahi aaya, to default rakha: Flattrade par koi extra 15m history nahi. Chart ka map bhi Kite par hi 15
+sessions mangata hai (15m 6 sessions se kam ho to, ek baar). Faisla ab bhi aapka.
 
 **Speed (naapa, Python, synthetic, ek stock):** W 0.01 s, D 0.02 s, 15m 0.2 s. 200 stocks × (W + D) ≈ 6 s; 10 watched ×
 15m har 15m close par ≈ 2 s. TS par T5 mein dobara naapna.
@@ -194,7 +196,7 @@ se pehle khatam.
 | **T3 Live** ✅ | frontier (micro ke bina), interpreter (core) → branch `claude/mtf-map-t3` (T2 ke upar) | toot / state ka parity green — **ho gaya: 28 live runs (1,238 candles) + 240 READY frames, har candle Python jaisa** |
 | **T4 MTF + soch** ✅ | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) → branch `claude/mtf-map-t4` (T3 ke upar) | reading parity + look-ahead + shabd tests green — **ho gaya: 120 readings + 96 scans Python jaisi, line for line; har card par V1–V6 aur shabd; card mein 11 jaan-boojh ki galtiyan, sab pakdi** |
 | **T5 Server** ✅ | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) → branch `claude/mtf-map-t5` (T4 ke upar) | typecheck + tests; setting OFF = aaj ka output bilkul same — **ho gaya: OFF par purane box tests bina badle green, OFF → ON → OFF par rows wahi; ON par rows, levels aur alerts asli server (fake Kite) par; W1–W5 / D1–D4 har row par dobara gine** |
-| **T6 Web** | chart par W / D / 15m boxes + seedhi, card; (✓ mile to) 👁 chips | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** |
+| **T6 Web** ✅ | chart par W / D / 15m boxes + seedhi + freeze line, card, setting ka switch (✓ Apply) → branch `claude/mtf-map-t6` (T5 ke upar); 👁 chips nahi (#5: abhi nahi) | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** — **ho gaya: typecheck, tests, browser (fake Kite + History Replay, desktop + phone 375); aapka verify baaki** |
 | **T7 Soch Naksha** | (✓ mile to) rungs Naksha v2 mein, setting ke peeche | tests; setting OFF = Naksha v2 bilkul same |
 | **T8 Naap** | rungs vs random levels; CONFLUENCE vs akela TF; W / D vs 15m — kharche ke baad | chart1 ka gate (`docs/CLAUDE_SMART_NAZAR_PRO_PLAN.md:398`): n ≥ 60, random se ≥ +0.10R, kharche ke baad ≥ 0, dono halves mein |
 | **T9 Purana hatao** | aapke "haan" ke baad percentile Box naksha ka code delete, setting hata kar naya map default | tests green; ek hi system |
@@ -248,13 +250,29 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | abhi nahi; T6 ke baad poochhunga |
 | 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T0 se T5 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
+T0 se T6 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
 dono golden files ke saare 28 snapshots bit-for-bit same. T3: live frontier + interpreter (branch `claude/mtf-map-t3`);
 har live run ki har candle aur har reading ka har READY frame Python jaisa. T4: teen frame, reading, scan (bina 15m)
 aur Hinglish card (branch `claude/mtf-map-t4`); har reading aur har scan Python jaisa, line for line. T5: server ka
 📦 box scan aur 10 stock watch naye map par, setting `map` ke peeche (branch `claude/mtf-map-t5`, production line
-`claude/box-scan-ft` ke upar, #4); setting nahi = purana Box naksha, bilkul waisa hi. Agla: T6 (web: setting ka switch,
-chart par boxes + seedhi, card), aapke kehne par.
+`claude/box-scan-ft` ke upar, #4); setting nahi = purana Box naksha, bilkul waisa hi. T6: chart par W / D / 15m boxes,
+seedhi aur freeze line, 📦 card, aur setting ka switch (✓ Apply) — branch `claude/mtf-map-t6`; setting OFF par chart,
+card, scan sab aaj jaisa; ON par chart par sirf naya map (kabhi dono nahi). Agla: **aap apne chart par verify karo**
+(📦 card ya 📦 Scan tab mein "TRADING map" → ✓ Apply); phir #5 (👁 chips, Soch Naksha) ka sawaal; T7 aapke kehne par.
+
+**T6 ke faisle (mere; aapke ✓ ke liye):**
+
+| Kya | Kaise |
+|---|---|
+| Map kahan banta hai | server par (`GET /api/boxscan/map`), ek hi code: Week ko scan wali deep daily milti hai, browser par decimal.js ka bojh nahi |
+| Week / Daily | abhi ka box ek patti: jahan se shuru hua wahan se chart ke daayein kinaare tak |
+| 15m | har box apni asli chaudai mein; abhi wala bhara, purane dashed; tag sirf abhi wale par |
+| Seedhi | daam ke upar 3, neeche 3 sabse paas ke rung; ◆ Bada level (2+ TF) mota dashed |
+| Tag | sab baayein kinaare par (naye candles daayein saaf), chips / + CE / logo se bahar; jo level unke peeche ho uski sirf line |
+| Freeze line | "frozen \| 15m live" — 15m ka live hissa yahan se (pichhle session ki shuruaat) |
+| Daily / weekly chart | 15m nahi (ek candle ke andar hota hai); card mein rehta hai |
+| History Replay | asli index ki deep daily, replay ke din se pehle tak (aage ka kuch nahi) |
+| Card ke neeche | "Map ka toot 2 close par maana jaata hai; alert aapke V4 niyam se. Sirf soch — trade ka niyam nahi." (#3) |
 
 **T4 ke card ke faisle (mere; aapke ✓ ke liye, sab `CARD_PARAMS` mein HYPOTHESIS):**
 
