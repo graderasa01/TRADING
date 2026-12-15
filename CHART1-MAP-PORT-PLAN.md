@@ -1,6 +1,6 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-15 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · agla T5.
+**Tareekh:** 2026-12-15 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · T5 ✅ (nayi branch `claude/mtf-map-t5`, setting `map` ke peeche) · agla T6.
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
@@ -169,9 +169,18 @@ Aap 10 tak stock chunte ho (aaj jaisa) → watch (WA1–WA6)
 **History:** W frame ko pura lookback (156 hafte) chahiye to ~3 saal daily; aaj cache `DAILY_KEEP = 320` bars. 15m frame
 ko canvas ke 4–20 sessions + pichhla session + aaj; aaj watch `HISTORY_SESSIONS = 5` (minimum ke kinare par) → ~22.
 Flattrade 1 call / s; zyada history sirf pehli baar.
+**T5 mein kiya:** setting `map` par daily 1200 din peeche se ek baar (`deep` cache, 850 bars tak; OFF wala 400 din / 320
+bars waisa hi). Watch: Kite se 15 sessions ki 1m (`ensureHistory` 15 se zyada nahi deta), to 15m canvas 14 session tak,
+~22 nahi. Flattrade par `ensureHistory` nahi chalta: wahan sirf warm-up (default 3 sessions, `KITE_WARMUP_SESSIONS`),
+aur 15m map ko pichhle 5 sessions + aaj chahiye, to wahan 15m "history kam" rahega (T6 se pehle aapka faisla).
 
 **Speed (naapa, Python, synthetic, ek stock):** W 0.01 s, D 0.02 s, 15m 0.2 s. 200 stocks × (W + D) ≈ 6 s; 10 watched ×
 15m har 15m close par ≈ 2 s. TS par T5 mein dobara naapna.
+**T5 mein naapa (TS, is cloud machine par, 850 daily bars):** ek stock ka W + D card ~430 ms (200 stocks ≈ 86 s CPU,
+subah 08:45 par ek baar, har stock ke baad saans); har round ka pricing ~1.7 ms / stock (200 ≈ 0.33 s); memory ~72 KB
+/ stock (200 ≈ 14 MB). Watch: pehli reading ~0.84 s, 15m close par avg ~130 ms (max ~360 ms), sirf 5m close par ~6 ms.
+Python se dheema (profile: CPU ka ~78% decimal.js ke hisaab mein), par scan din mein ek baar banta hai aur market khulne
+se pehle khatam.
 
 ---
 
@@ -184,7 +193,7 @@ Flattrade 1 call / s; zyada history sirf pehli baar.
 | **T2 Boxes** ✅ | adaptive, structure, hierarchy, snapshot (core) → `packages/mtf-map`, branch `claude/mtf-map-t2` | har golden snapshot ka parity green — **ho gaya: 28 snapshots bit-for-bit, 63 tests** |
 | **T3 Live** ✅ | frontier (micro ke bina), interpreter (core) → branch `claude/mtf-map-t3` (T2 ke upar) | toot / state ka parity green — **ho gaya: 28 live runs (1,238 candles) + 240 READY frames, har candle Python jaisa** |
 | **T4 MTF + soch** ✅ | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) → branch `claude/mtf-map-t4` (T3 ke upar) | reading parity + look-ahead + shabd tests green — **ho gaya: 120 readings + 96 scans Python jaisi, line for line; har card par V1–V6 aur shabd; card mein 11 jaan-boojh ki galtiyan, sab pakdi** |
-| **T5 Server** | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) | typecheck + tests; setting OFF = aaj ka output bilkul same |
+| **T5 Server** ✅ | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) → branch `claude/mtf-map-t5` (T4 ke upar) | typecheck + tests; setting OFF = aaj ka output bilkul same — **ho gaya: OFF par purane box tests bina badle green, OFF → ON → OFF par rows wahi; ON par rows, levels aur alerts asli server (fake Kite) par; W1–W5 / D1–D4 har row par dobara gine** |
 | **T6 Web** | chart par W / D / 15m boxes + seedhi, card; (✓ mile to) 👁 chips | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** |
 | **T7 Soch Naksha** | (✓ mile to) rungs Naksha v2 mein, setting ke peeche | tests; setting OFF = Naksha v2 bilkul same |
 | **T8 Naap** | rungs vs random levels; CONFLUENCE vs akela TF; W / D vs 15m — kharche ke baad | chart1 ka gate (`docs/CLAUDE_SMART_NAZAR_PRO_PLAN.md:398`): n ≥ 60, random se ≥ +0.10R, kharche ke baad ≥ 0, dono halves mein |
@@ -239,11 +248,13 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | abhi nahi; T6 ke baad poochhunga |
 | 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T0 se T4 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
+T0 se T5 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
 dono golden files ke saare 28 snapshots bit-for-bit same. T3: live frontier + interpreter (branch `claude/mtf-map-t3`);
 har live run ki har candle aur har reading ka har READY frame Python jaisa. T4: teen frame, reading, scan (bina 15m)
-aur Hinglish card (branch `claude/mtf-map-t4`); har reading aur har scan Python jaisa, line for line. Agla: T5 (server),
-production line `claude/box-scan-ft` par (#4), aapke kehne par.
+aur Hinglish card (branch `claude/mtf-map-t4`); har reading aur har scan Python jaisa, line for line. T5: server ka
+📦 box scan aur 10 stock watch naye map par, setting `map` ke peeche (branch `claude/mtf-map-t5`, production line
+`claude/box-scan-ft` ke upar, #4); setting nahi = purana Box naksha, bilkul waisa hi. Agla: T6 (web: setting ka switch,
+chart par boxes + seedhi, card), aapke kehne par.
 
 **T4 ke card ke faisle (mere; aapke ✓ ke liye, sab `CARD_PARAMS` mein HYPOTHESIS):**
 
@@ -256,3 +267,15 @@ production line `claude/box-scan-ft` par (#4), aapke kehne par.
 | Daam | reading ka daam: aakhri 15m close (scan mein quote) |
 | Kachcha / Galat | chhote TF ki close: Week ← Daily, Daily ← 15m, 15m ← 5m. 5m optional; na mile to 15m ka Kachcha / Galat khaali, card yahi likhta hai |
 | Haal ke shabd | map ke status (`WAIT`, `BREAK_ATTEMPT_UP`, …) ka Hinglish mera likha hai |
+
+**T5 ke faisle (mere; aapke ✓ ke liye; numbers seekh/12 ke default, production jaise, HYPOTHESIS):**
+
+| Kya | Kaise |
+|---|---|
+| W1 support | Week ka sabse ooncha level (seedhi ka rung jismein Week ka kinaara ho; Daily ka bhi ho to "Bada level W + D") jo pichhle hafte ki close par ya neeche ho, aur price se 0.25 Week ATR se zyada upar na ho |
+| W2–W4 | production jaise: 8 hafte, 1 Week ATR upar se aayi; 0.5 ATR paas; is aur pichhle hafte koi close support − 0.1 ATR ke neeche nahi |
+| W5 rok | price ke upar pehla Week level (support + 0.1 ATR se upar); map mein na ho to Week ka swing high |
+| D list | Daily card ⬆ aur galat nahi; rok = card ka pehla Rok ⬆ (jagah ≥ aapka minimum); galat line = card ki; R = jagah ÷ risk |
+| Din ke levels | Daily card kal ki close par: 2 support + 2 rok, din bhar fixed |
+| Alerts | zone ± 0.1 Daily ATR; A2 LAUTI ko 15m ⬆ aur Daily ya Week ⬆ chahiye (poori reading ka card); har text mein 15m SIDE |
+| History | daily 1200 din → 850 bars; watch 15 sessions (Kite ki hadd) |

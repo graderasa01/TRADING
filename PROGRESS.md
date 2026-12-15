@@ -1,5 +1,111 @@
 # PROGRESS
 
+## 2026-12-15 — T5: the box scan and the 10 stock watch on the new map, behind a setting
+
+**You said "haan dost T5 shuru kar do". T5 lets chart1's server run its 📦 box scan and
+10 stock watch on TRADING's map, behind a new setting `map`. Without the setting nothing
+changes: it is the old Box naksha, exactly.**
+
+chart1, new branch `claude/mtf-map-t5`, on top of `claude/mtf-map-t4` (commit `daa7694`):
+
+```
+packages/mtf-map            784 passed (773 from T4 + 11 box scan)
+boxwatch + box-naksha       2 new (setting on / off) + 3 + 6 unchanged, all green
+pnpm typecheck              green
+pnpm test                   running in the cloud; the result follows in the next commit
+```
+
+- **Setting off = today's output, exactly.**
+  - The existing box tests (`boxwatch.test.ts`, 3; `box-naksha.test.ts`, 6) pass unchanged.
+  - The new server test switches off → on → off: the rows of the second "off" equal the
+    first, and no daily candle is asked again. "Off" still asks 400 days, as before.
+- **Setting on: the map's lists, levels and alerts, on the real server (fake Kite).**
+  - Every row equals what `@algo/mtf-map` gives for the same candles. The daily candles
+    are read once from 1200 days back and kept up to 850 bars.
+  - A watched stock gets the map's levels and a 15m arrow, with 15 sessions of history.
+  - A 5m candle at a support sends one PAR alert that names the 15m SIDE. The next candle in
+    the same zone sends nothing.
+  - Switched on with no session: no row and no fetch. The next session reads deep.
+- **Your rules, tested on the new map** (`boxscan.test.ts`, 12 seeded stocks):
+  - W1–W5 and D1–D4 are recomputed from the bars on every row, and every stock off a list
+    fails at least one of them.
+  - Nothing reads ahead: later bars change nothing, and a watch reads nothing after `now`.
+  - A1–A5 fire at their conditions. No text names a trade.
+- **The card still matches.** The card was split into a price-free part (made once a day)
+  and its pricing (every round). All 2040 cards of the earlier dump are the same, byte for
+  byte.
+- **Secret scan:** clean.
+
+### Built
+
+- `packages/mtf-map/src/boxscan.ts`:
+  - `scanBase`: a stock's Week + Daily card for the day, made at 08:45 from the days before.
+  - `scanRow`: W1–W5, D1–D4 and ★ at a quote.
+  - `mapDayLevels`: the Daily card's 2 supports and 2 roks at the day before's close.
+  - `watchMap` / `watchView`: the full W / D / 15m reading at every close.
+  - `mapWatchEvents`: A1–A5, with the 15m SIDE in every text.
+  - Rows and alerts keep the Box naksha's shapes, so the server and the page take them as
+    they are.
+- `MtfMap` option `reuse`: a watch's new map takes over the last map's frames where the
+  candles are the same. A 5m close reads in ~6 ms instead of rebuilding.
+- Server (`apps/server/src/boxwatch`):
+  - Setting `map` in the settings API and the saved settings.
+  - Deep daily candles; 15 sessions of 1m for a watched stock.
+  - Scan phase `naksha`.
+  - On a switch: the rows are cleared, the scan runs again if a session is on, and the
+    watch is read again.
+
+### Found
+
+- **A memory leak, fixed before commit.** A function made inside `prepareCard` kept the whole
+  map alive with each stock's card: 786 KB a stock, ~150 MB for 200 stocks.
+  - It is now 72 KB a stock (~14 MB for 200).
+  - A test checks that a card keeps no map alive. Put the old code back and the test fails.
+- **Speed (TS, this cloud machine, 850 daily bars):**
+
+  | What | Speed |
+  |---|---|
+  | One stock's W + D card | ~430 ms (200 stocks ≈ 86 s CPU, once a day at 08:45, a pause after each stock) |
+  | A price round | ~1.7 ms a stock (200 ≈ 0.33 s) |
+  | Watch, first read | ~0.84 s |
+  | Watch, at a 15m close | ~130 ms on average, ~360 ms at most |
+  | Watch, at a 5m close | ~6 ms |
+
+  TS is slower than Python: a profile puts ~78% of the CPU in decimal.js. But the scan is made
+  once a day, before the open.
+- **Watch history is 15 sessions, not ~22.** Kite's `ensureHistory` gives at most 15, so the
+  15m map's canvas is at most 14 sessions. The frame allows 4–20.
+
+### Risks / pending
+
+- **Flattrade as the live broker (untested):**
+  - The 1200-day daily read has not been tried on it.
+  - Its watch gets only the warm-up (3 sessions by default, `KITE_WARMUP_SESSIONS`), because
+    `ensureHistory` is Kite only. The 15m map needs the 5 sessions before today, so there it
+    stays "history kam": no A2 LAUTI, and SIDE says no map.
+- **A login during market hours** runs the first scan then: ~86 s of CPU in pieces of ~0.4 s
+  a stock, between ticks.
+- **A split or bonus inside the last 15 sessions** is not adjusted in the 15m history. The
+  daily candles are adjusted, as the Box naksha's are.
+- **The page has no switch for the setting yet (T6).** Until then it is set through the
+  API. While the map is made, the page calls the phase "candles".
+- **Browser check: n/a.** T5 has no UI.
+
+### Your ✓ needed (T5 choices, numbers from seekh/12, HYPOTHESIS)
+
+- W1 support: the highest Week level at or under last week's close, at most 0.25 Week ATR
+  over the price ("Bada level W + D" when a Daily edge is in the rung).
+- W5 rok: the first Week level over the price, clear of the support; a Week swing high when
+  the map has none.
+- D list from the Daily card: ⬆ and not galat; the first Rok ⬆; the card's galat line.
+- Day levels: the Daily card at the day before's close, 2 + 2, fixed all day.
+- Alerts: zone ± 0.1 Daily ATR. A2 needs 15m ⬆ and Daily or Week ⬆.
+
+### Next
+
+- T6, on your word: the web. A switch for the setting, the W / D / 15m boxes and the
+  ladder on the chart, and the card.
+
 ## 2026-12-15 — T4: the three frames, the reading, the scan and the card in chart1
 
 **You said "haan dost T4 shuru kar do". T4 brings the multi-timeframe part of the map into
