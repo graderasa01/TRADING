@@ -1,5 +1,112 @@
 # PROGRESS
 
+## 2026-12-15 — T6: TRADING's map on chart1's chart, behind the same setting
+
+**You said "haan dost T6 shuru kar do". T6 puts TRADING's map on chart1's chart: the Week /
+Daily / 15m boxes, the ladder (seedhi) and the freeze line, the 📦 card, and a switch for the
+setting `map` that changes only on ✓ Apply. With the setting off, the chart, the card and the
+scan are exactly as before. On, the chart shows only the new map — never both.**
+
+chart1, new branch `claude/mtf-map-t6` (commit `8e12b5c`), on top of `claude/mtf-map-t5` (`daa7694`):
+
+```
+tests/web/box-map.test.ts                  15 passed (new)
+tests/integration/boxmap-chart.test.ts      3 passed (new)
+map, scan, watch and chart-label tests     22 files, 884 passed
+pnpm typecheck                             green
+pnpm test                                  2531 passed · 2 failed · 1 skipped   (174 files, 19.5 min)
+```
+
+- **chart1's full suite: nothing new fails.**
+  - The 2 failures are the known stock-delivery NRML tests (`stock-delivery.test.ts:557`
+    and `:622`), the same as on T2–T5 and the deployed line.
+  - 22 passes more than on T5 (2509): the 18 new tests in 2 new files, and the 4 tests of
+    `pwa.test.ts`, which run only when the web is built (it was, for the browser check) —
+    hence 4 fewer skipped.
+  - The suite ran on the commit's tree, all but the README's T6 section, written while it
+    ran.
+- **Setting off = today's page.** The chart draws the Box naksha from the same code as
+  before; the only new call is one cheap GET answered `{on: false}`. The old box tests pass
+  unchanged. Setting off clears the server's chart maps.
+- **Setting on: the server's map equals the package's.** The integration test reads the map
+  through the real server (fake Kite) and compares it with `read` + `buildCard` on the same
+  candles, live and in a History Replay. The Week frame gets the same deep daily as the scan
+  (1200 days, broker, asked once); a History Replay gets the real index's deep daily, cut
+  before the replay day. The synthetic replay uses its own daily and names the frames that
+  are short of history.
+- **Browser check (Playwright, this cloud machine):** the whole app on the tests' fake Kite,
+  serving TRADING's golden SYNTHETIC set as "NIFTY BANK" (not a market). Desktop 1440 and
+  phone 375:
+  - setting off: the Box naksha as before, the switch in the card;
+  - the switch asks ✓ Apply; Week / Daily come at once, 15m after its history (~4 s), with
+    the note "15m ki purani candles aa rahi hain" until then;
+  - 15m, 5m and daily charts; the History Replay of 2026-12-09; back to the Box naksha.
+  - 13 screenshots in chart1's `docs/screens/mtfmap-t6-*.jpg`.
+- **Secret scan:** clean.
+
+### Built
+
+- Server: `GET /api/boxscan/map?source=KITE|REPLAY&key=` (`boxwatch/chart-map.ts`): the open
+  chart's W / D / 15m frames, card, ladder, nesting and 15m SIDE. Cached until a new closed
+  5m / 15m candle, new daily or the end of loading. A short 15m history (under 6 sessions)
+  asks Kite once for 15 sessions; meanwhile `loading: true` and the page asks again in 4 s.
+- Web:
+  - `mtfMapMarks` / `boxChartMarks` (`naksha/box.ts`): what to draw; one map at a time.
+  - `drawMtfMap` (`chart/controller.ts`): Week / Daily as bands from where they began to the
+    right edge; every 15m box at its real width (now: filled, before: dashed); the freeze
+    line; the 3 nearest rungs on each side, ◆ where frames meet.
+  - Tags at the LEFT edge, so the newest candles stay clear. They stay below the legend and
+    the chip row (measured, also on a phone where the row has no box), above a phone's
+    + CE / + PE and the chart library's logo; the freeze tag above the replay bar. A level
+    hidden under them gets its line only.
+  - The card (`BoxNakshaChip.tsx`): jod, 15m SIDE, ◆ Bada level, nesting, then each frame's
+    Box / Abhi / Aayi / Ja rahi / Rok / Support / Agar / Galat / Kachcha / 👁 Watch / Map.
+  - The switch (`BoxMapSwitch.tsx`) in the 📦 card and the 📦 Scan tab; the scan's
+    "Naksha ban raha…" phase.
+  - New optional label fields `minTop` / `maxBottom` in the chart overlay (absent = as
+    before).
+- `scripts/mtfmap-audit-server.mts` (launch config `mtfmap-audit`): the browser check's
+  server, with a tick every second.
+
+### Found
+
+- **The first map came before the 15m history.** The history load is fire-and-forget, so the
+  first answer showed 15m as "history kam" for ~20 s. Now the map says it is loading, and the
+  page asks again.
+- **The screenshots found five layout faults, all fixed and re-shot:**
+  - tags at the right edge covered the newest candles → moved to the left;
+  - tags hid under the legend and the chip row: a fixed offset was not enough, and tags
+    moved apart went up under it; on a phone the row has no box, so its measure said 0 →
+    measured button by button, and a moved tag only goes down;
+  - a 15m box starting at the left edge put its tag on the level tags → it joins their stack;
+  - the freeze tag hid under the replay bar → lifted above it;
+  - a level tag sat on the chart library's logo → kept above it.
+- **On the daily chart the 15m boxes and levels were clutter** (inside one candle) → not drawn
+  there; the card keeps them.
+
+### Risks / pending
+
+- **Your verify on your own chart.** Everything above is on synthetic data and a fake Kite.
+- **Flattrade's 15m history (decision still yours).** No answer came, so the default stays:
+  no extra 15m history on Flattrade. There the chart's 15m map can stay "history kam".
+- **👁 Nazar chips and Soch Naksha levels: not built** (plan §8 #5, "abhi nahi; T6 ke baad
+  poochhunga").
+- The scan in the browser check is empty: the fake broker has no stock list. The scan itself
+  was checked in T5's tests.
+
+### Your ✓ needed (T6 choices)
+
+- Tags at the left edge; Week / Daily as bands to the right edge; 15m boxes at their width,
+  only the box of now tagged.
+- The 3 nearest rungs on each side; ◆ Bada level bold and dashed.
+- No 15m on a daily or weekly chart.
+- The map is made on the server (one implementation; no decimal.js work in the browser).
+
+### Next
+
+- Your verify: 📦 card or 📦 Scan tab → "TRADING map" → ✓ Apply. Then the §8 #5 question
+  (👁 chips, Soch Naksha levels), and T7 on your word.
+
 ## 2026-12-15 — T5: the box scan and the 10 stock watch on the new map, behind a setting
 
 **You said "haan dost T5 shuru kar do". T5 lets chart1's server run its 📦 box scan and
