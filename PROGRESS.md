@@ -1,5 +1,129 @@
 # PROGRESS
 
+## 2026-12-16 — T8: the map's levels measured net of costs — the gate fails
+
+**You said "haan dost T8 shuru kar do". T8 measures whether the TRADING map's ladder (seedhi) earns
+a place in a setup, net of costs, on 160 sessions of real NIFTY 50 + NIFTY BANK 1m candles. It
+does not: no row passes chart1's gate. So, as the plan's §7 says, the map stays a tool to look at
+and to alert on, and goes into no setup. The setting `naksha` stays off (its default). No app
+code changed: T8 is a dev tool, its tests and its report.**
+
+chart1, new branch `claude/mtf-map-t8` (commit `27d745d`), on top of `claude/mtf-map-t7` (`4589cbe`):
+
+```
+tests/acceptance/mtfmap-naap.test.ts   14 passed (new)
+pnpm typecheck                         green
+pnpm test                              2566 passed · 2 failed · 1 skipped   (179 files, 20.3 min)
+```
+
+- **chart1's full suite: nothing new fails.**
+  - The 2 failures are the known stock-delivery NRML tests (`stock-delivery.test.ts:557`
+    and `:622`), the same as on T2–T7 and the deployed line.
+  - 14 passes more than on T7 (2552): exactly the 14 tests of the one new file.
+  - The suite ran on the commit's tree, all but the README's last lines and the chart,
+    written while it ran.
+- **The rules were written down before the first run** (the head of
+  `tests/fixtures/mtfmap-naap.ts`) and not changed after seeing a result. A second full run
+  gave the same numbers.
+- **Data.** Your soch-replay 1m history (`hist-BANK.json`, `hist-NIFTY.json` on chart1's
+  `local-snapshot` branch: 160 sessions, 2026-03-09 … 2026-10-30) and Kite's daily candles since
+  2020 (`daily.json`). Checked: on the 39 days that overlap chart1's recorded Kite candles the
+  history is identical; no bad candle; the daily high / low equal the 1m session's.
+  - The first 20 sessions only warm up. **Measured: 140 sessions**, halves H1 2026-04-09 …
+    07-21 and H2 07-22 … 10-30.
+- **The map is read as T7's server reads it:** at each 15m bucket's start, Week / Daily on the
+  daily candles before the day, the 15m frame on closed candles only. A fresh map gives the same
+  reading as the reused one.
+- **Costs** NIFTY 3 / BANK 8 points a round trip; P1's window, gap rule, stop bounds and
+  manager v2.
+
+**T8a — the map's lines alone** (Naksha v2's own memory: HELD = PALAT, BROKEN = TOD; the first
+event per line per session; T2 = 2R). Net R per trade:
+
+| | n | net R | H1 | H2 | vs random time | vs random levels | gate |
+|---|---|---|---|---|---|---|---|
+| PALAT (held, trade away) | 268 | −0.17 | −0.12 | −0.21 | −0.21 (edge +0.04) | −0.09 (edge −0.08) | fail |
+| TOD (broken, trade the break) | 324 | −0.17 | −0.19 | −0.14 | −0.01 (edge −0.15) | −0.05 (edge −0.11) | fail |
+
+- **A map line behaves like a random line.** Of the first events, 43.6 % are PALAT at the
+  map's lines and 42.8 % at random lines (the map's ladder shifted ± 0.5–2 ATR, 8 worlds).
+- **Week and Daily lines are rarely touched in a day:** Week 12 PALAT + 6 TOD trades, Daily
+  10 + 14, in 140 sessions × 2 symbols. Almost every trade is at a 15m line (246 + 304).
+- **CONFLUENCE (◆ big level) does not help either:** PALAT 30 (−0.07), TOD 33 (+0.03), both
+  negative in H2.
+- So the weights W 3 / D 2 / 15m 1 have no support, and nothing suggests other weights.
+
+**T8b — P1's setups at Naksha v2's doors, own levels vs own + the map's levels** (as T7 on).
+n · net R:
+
+| Setup | own levels | + map levels | map-made weak door | map-made strong door | only map |
+|---|---|---|---|---|---|
+| A0 door cross | 2992 · −0.07 | 3664 · −0.08 | 488 · −0.10 | 238 · −0.03 | 21 · −0.56 |
+| A1 box tod | 407 · +0.02 | 539 · −0.01 | 75 · −0.17 | 53 · +0.09 | 6 · −0.19 |
+| Auto Pattern | 862 · −0.12 | 1095 · −0.09 | 131 · +0.05 | 104 · +0.09 | 2 · −1.14 |
+| A1 + PAT (ON today) | 1269 · −0.08 | 1634 · −0.06 | 206 · −0.03 | 157 · +0.09 | 8 · −0.43 |
+
+No cell passes.
+
+- **The T7 question (a lone 📦 15m edge next to one own level makes a weak door):** mixed —
+  worse for A1 (−0.17), a little better for Auto Pattern (+0.05), together −0.03 against
+  −0.08 at own doors. Neither a clear help nor a clear harm. The map stays out of setups, so
+  the door rule and `MZ_KINDS` stay as they are.
+
+**Outside T8, and bigger: P1's ON setups do not hold on these 140 sessions.**
+
+- A1 +0.02 (H1 −0.02), Auto Pattern −0.12 (H1 −0.20), at own doors, before any map level.
+- The tool is right about P1: on P1's own 39-session corpus it gives exactly the numbers of
+  P1's last check (`pro-plan-check-2026-10-29.txt`) — every setup's n and net equal (A1 97 ·
+  +0.249, Auto Pattern 196 · +0.148, A0 709 · +0.020, A2 57 · −0.090, C 370 · −0.067).
+- Split by date inside the 160-session history:
+
+| A1 + Auto Pattern, own doors | n | net R | A1 | Auto Pattern |
+|---|---|---|---|---|
+| P1's own 39 days (2026-08-28 … 10-26) | 315 | +0.17 | 107 · +0.22 | 208 · +0.14 |
+| the other 101 days | 954 | −0.16 | 300 · −0.05 | 654 · −0.21 |
+
+- The edge belonged to that one window. Before Auto PAPER or LIVE these setups need a new
+  measurement on forward data. That is your call; I changed nothing in Smart Nazar.
+
+- **Secret scan:** clean.
+
+### Built
+
+- `tests/fixtures/mtfmap-naap.ts`: the pre-registered rules and the pure logic — the history
+  checks, the map read per bucket (`readDays`), the lines (= T7's `mtfLevelsOf`), Naksha v2's
+  memory per line (`lineEvents`), the random-level worlds, the trade (`lineTrade`, P1's window /
+  gap / stop / manager), the zones with and without the map's levels, the door kinds, the gate.
+- `scripts/mtfmap-naap.mts`: `--step=read` (the map's levels per bucket, cached, in parts that
+  can run side by side), `--step=measure` (T8a, T8b, the split by P1's dates), `--step=p1`
+  (the tool against P1's own numbers).
+- `tests/acceptance/mtfmap-naap.test.ts` (14 tests): the data; no look-ahead; a fresh map =
+  the read; PALAT / TOD on a built day, minute by minute; one event per rung; the random worlds;
+  the trade's window, stop bounds, manager and costs; at doors without the map, zones, A0 and
+  the trade equal P1's reference, event by event; the door kinds; the gate.
+- The report `docs/smart-nazar-build/eval/mtfmap-naap-2026-12-16.txt` (+ `…-p1-check-…`), the
+  chart `docs/screens/mtfmap-t8-naap.png`, and the T8 section of `packages/mtf-map/README.md`.
+
+### Found
+
+- **Reading the map is slow on a full history:** ≈ 20 s a session, because the 15m frame is
+  built again on its own 500 candles at every bucket, as the server does. The read runs in 4
+  parts side by side (≈ 20 min) and is cached; the measurement itself ≈ 7 min.
+- The exits of the map's trades: SL 49 %, trail 28 %, T2 17 %, time 6 %; median stop NIFTY
+  15.1 / BANK 41.6 points.
+- A command of mine wrote a stray 49-byte file `/p1.log` at the root of this cloud machine (a
+  shell slip: two background jobs, one without the folder). Deleting it was refused here, so it
+  is still there. It is on the cloud machine only, in no repository.
+
+### Still open
+
+- **Decision 1 (yours):** the setting `naksha`: keep it off (the default), or remove the
+  switch? I removed nothing.
+- **Decision 2 (yours):** P1's ON setups (A1 + Auto Pattern): measure again on forward data
+  before Auto PAPER / LIVE.
+- **Your check on your own chart** of T6 / T7 (unchanged).
+- T9 (delete the old Box naksha) only after your "haan".
+
 ## 2026-12-16 — T7: the map's levels in Smart Nazar's Naksha v2, behind its own setting
 
 **You said "haan dost T7 shuru kar do". T7 puts the TRADING map's ladder (seedhi) into chart1's

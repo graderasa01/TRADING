@@ -1,6 +1,6 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-16 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · T5 ✅ (nayi branch `claude/mtf-map-t5`, setting `map` ke peeche) · T6 ✅ (nayi branch `claude/mtf-map-t6`, wahi setting; **aapke chart par verify baaki**) · T7 ✅ (nayi branch `claude/mtf-map-t7`, setting `naksha` ke peeche; **aapke chart par verify baaki**) · agla: aapka verify, phir T8 (naap).
+**Tareekh:** 2026-12-16 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · T5 ✅ (nayi branch `claude/mtf-map-t5`, setting `map` ke peeche) · T6 ✅ (nayi branch `claude/mtf-map-t6`, wahi setting; **aapke chart par verify baaki**) · T7 ✅ (nayi branch `claude/mtf-map-t7`, setting `naksha` ke peeche; **aapke chart par verify baaki**) · T8 ❌ **gate fail** (nayi branch `claude/mtf-map-t8`, sirf naap ka tool; §7: map dekhne / alert ka tool rahega, kisi setup mein nahi) · agla: aapka verify aur do faisle (§8 ke neeche), T9 aapke "haan" par.
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
@@ -198,7 +198,7 @@ se pehle khatam.
 | **T5 Server** ✅ | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) → branch `claude/mtf-map-t5` (T4 ke upar) | typecheck + tests; setting OFF = aaj ka output bilkul same — **ho gaya: OFF par purane box tests bina badle green, OFF → ON → OFF par rows wahi; ON par rows, levels aur alerts asli server (fake Kite) par; W1–W5 / D1–D4 har row par dobara gine** |
 | **T6 Web** ✅ | chart par W / D / 15m boxes + seedhi + freeze line, card, setting ka switch (✓ Apply) → branch `claude/mtf-map-t6` (T5 ke upar); 👁 chips nahi (#5: abhi nahi) | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** — **ho gaya: typecheck, tests, browser (fake Kite + History Replay, desktop + phone 375); aapka verify baaki** |
 | **T7 Soch Naksha** ✅ | (✓ mile to) rungs Naksha v2 mein, setting ke peeche → branch `claude/mtf-map-t7` (T6 ke upar); setting `naksha` (sirf `map` ke saath); 👁 Nazar yahan chips | tests; setting OFF = Naksha v2 bilkul same — **ho gaya: OFF par har close ka view, zones aur poori stream (PRO + Soch) same; ON → OFF = kabhi ON nahi jaisa; ON par map ke levels, look-ahead nahi; browser (fake Kite + History Replay, desktop + phone 375); aapka verify baaki** |
-| **T8 Naap** | rungs vs random levels; CONFLUENCE vs akela TF; W / D vs 15m — kharche ke baad | chart1 ka gate (`docs/CLAUDE_SMART_NAZAR_PRO_PLAN.md:398`): n ≥ 60, random se ≥ +0.10R, kharche ke baad ≥ 0, dono halves mein |
+| **T8 Naap** ❌ | rungs vs random levels; CONFLUENCE vs akela TF; W / D vs 15m — kharche ke baad → branch `claude/mtf-map-t8` (T7 ke upar), sirf dev tool `scripts/mtfmap-naap.mts` + tests, app mein koi badlav nahi | chart1 ka gate (`docs/CLAUDE_SMART_NAZAR_PRO_PLAN.md:398`): n ≥ 60, random se ≥ +0.10R, kharche ke baad ≥ 0, dono halves mein — **ho gaya: gate fail.** Map ki lines akele: palat −0.17 (n 268), tod −0.17 (n 324), random lines se behtar nahi (−0.09 / −0.05); W / D lines n 6–14, CONFLUENCE n 30 / 33. Darwazon mein 📦 levels: A1 + Auto Pattern −0.08 → −0.06. Isliye §7 |
 | **T9 Purana hatao** | aapke "haan" ke baad percentile Box naksha ka code delete, setting hata kar naya map default | tests green; ek hi system |
 
 Har kadam ke baad (chart1 ke niyam): `pnpm typecheck` + jo tests chhuye, browser check screenshot ke saath (T2–T4 mein
@@ -234,7 +234,7 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | Special session (Muhurat, Saturday budget) | 1D visibility chart1 ke session calendar se; test |
 | History kam | ek baar ka fetch, broker limits ke andar; kam ho to "history kam" |
 | Watch alerts ka text badlega (naye boxes) | setting ke peeche; aap verify karke switch karo |
-| Edge na nikle | T8 fail = map dekhne / alert ka tool rahe, kisi setup mein nahi |
+| Edge na nikle | T8 fail = map dekhne / alert ka tool rahe, kisi setup mein nahi — **T8 mein yahi hua (16 Dec): lagu** |
 | Do lines (local / production) | T2 sirf naya package; T5+ production line par, aapke kehne par local mein cherry-pick |
 
 ---
@@ -250,7 +250,7 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | aapne "T7 shuru kar do" kaha → T7 mein bane, setting `naksha` ke peeche (default OFF) |
 | 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T0 se T7 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
+T0 se T8 ho gaye (T8 = naap, gate fail). T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
 dono golden files ke saare 28 snapshots bit-for-bit same. T3: live frontier + interpreter (branch `claude/mtf-map-t3`);
 har live run ki har candle aur har reading ka har READY frame Python jaisa. T4: teen frame, reading, scan (bina 15m)
 aur Hinglish card (branch `claude/mtf-map-t4`); har reading aur har scan Python jaisa, line for line. T5: server ka
@@ -264,6 +264,28 @@ mein naye levels (wazan 3 / 2 / 1), alag setting `naksha` ke peeche (sirf `map` 
 👁 Nazar yahan chips (tap = Smart Nazar ki jagah ka draft, ✓ Apply ke bina kuch nahi) — branch `claude/mtf-map-t7`;
 setting OFF par Naksha v2, Soch, scan, watch, card sab aaj jaisa. Agla: **aap apne chart par verify karo** (📦 card →
 "TRADING map" ✓ Apply → "📍 Smart Nazar: + TRADING levels" ✓ Apply; Smart Nazar PRO chalu ho); phir T8 (naap).
+T8 (aapke "T8 shuru kar do" par): naap ka dev tool `scripts/mtfmap-naap.mts` (app mein koi badlav nahi) — branch
+`claude/mtf-map-t8`. NIFTY 50 + NIFTY BANK, 160 din ki 1m candles (2026-03-09 … 10-30; 20 warm-up, 140 naape) aur 2020
+se daily; map waise hi padha jaise T7 ka server padhta hai; niyam pehle likhe, phir chalaya. **Nateeja: gate fail.** Map
+ki lines akele trade nahi deti (palat −0.17, tod −0.17 net R ek trade; random lines −0.09 / −0.05), Week / Daily lines
+din mein shayad hi chhooti hain, aur Naksha v2 ke darwazon mein jodne se A1 + Auto Pattern −0.08 se −0.06 (gate se
+door). Isliye §7: **map dekhne / alert ka tool rahega, kisi setup mein nahi**; setting `naksha` OFF hi rahe. Badi baat
+T8 ke bahar: P1 ke ON setups (A1 + Auto Pattern) P1 ke apne 39 din par +0.17, baaki 101 din par −0.16. Agla: aapka
+verify (T6 / T7) aur do faisle (neeche); T9 aapke "haan" par.
+
+**T8 ka nateeja aur aapke faisle:**
+
+| Kya | Kaise |
+|---|---|
+| Data | aapki local-snapshot branch ki soch-replay `hist-*.json` (160 din, 1m; recorded Kite candles se 39 overlap din bilkul same) + `daily.json` (2020 se) |
+| Map padhna | T7 ke server jaisa: har 15m bucket ke shuru par, Week / Daily us din se pehle ki daily par, 15m sirf band candles par (500); naya map = reuse wala map (check kiya) |
+| T8a: lines akele | Naksha v2 ki apni yaad (HELD = palat, BROKEN = tod), har line ka din ka pehla event; P1 ka window / gap / SL / manager v2, T2 = 2R; kharcha NIFTY 3 / BANK 8 pts; tulna random waqt aur random levels (map ki lines ± 0.5–2 ATR khiska kar, 8 duniya) |
+| T8a nateeja | palat n 268 −0.17, tod n 324 −0.17; random levels −0.09 / −0.05 (edge −0.08 / −0.11). Palat ka hissa map 43.6 %, random 42.8 %. Week n 12 / 6, Daily n 10 / 14, 15m n 246 / 304, CONFLUENCE n 30 (−0.07) / 33 (+0.03). Wazan 3 / 2 / 1 ko sahara nahi, badalne layak bhi kuch nahi |
+| T8b: darwaze | P1 ke setups Naksha v2 ke darwazon par, apne levels vs apne + 📦: A0 −0.07 → −0.08, A1 +0.02 → −0.01, Auto Pattern −0.12 → −0.09, A1 + PAT −0.08 → −0.06. Koi row paas nahi |
+| Kamzor darwaza (T7 ka sawaal) | 📦 se bana kamzor darwaza: A1 −0.17 (n 75), Auto Pattern +0.05 (n 131), dono −0.03. Milajula; map setup se bahar hai, isliye darwaza niyam aur `MZ_KINDS` waise hi |
+| Tool sahi hai? | P1 ke apne 39 din par P1 ke aakhri check (`pro-plan-check-2026-10-29.txt`) jaisa, har setup ka n aur net bilkul same (A1 97 · +0.249, PAT 196 · +0.148) |
+| **Faisla 1 (aapka)** | setting `naksha` ka kya: OFF hi rehne do (default), ya switch hata do? Main ne kuch nahi hataya |
+| **Faisla 2 (aapka)** | P1 ke ON setups (A1 + Auto Pattern): 160 din mein P1 ke 39 din par +0.17 (n 315), baaki 101 din par −0.16 (n 954). Auto PAPER / LIVE se pehle naye (forward) data par phir naapna — Smart Nazar mein maine kuch nahi badla |
 
 **T7 ke faisle (mere; aapke ✓ ke liye; wazan HYPOTHESIS, T8 naapega):**
 
