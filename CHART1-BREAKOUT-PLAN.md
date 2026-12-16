@@ -1,10 +1,81 @@
 # 🚀 chart1: stocks scan → 10 ki watch → trade (support + Daily box breakout)
 
-**Tareekh:** 2026-12-16 · **v1** · **Status:** sirf plan — koi code nahi. Aap padh kar ✓ / ✎ karo; kaam B0 se, aapke
-"haan" ke baad.
+**Tareekh:** 2026-12-16 · **v2** · **Status:** build chalu (B1 se), aapke 16 Dec ke faisle par — neeche "v2" pehle padho.
+v1 ke jo hisse v2 se takraate hain, unmein v2 maana jaayega.
 **Kiske liye:** aap, aur woh session jo chart1 mein yeh banayega.
 **Aadhaar:** TRADING ka map jo chart1 mein aa chuka hai (`CHART1-MAP-PORT-PLAN.md`, T2–T8) aur aapka 📦 Box scan + 10 stock
 watch (`docs/soch-naksha/seekh/12_BOX_SCAN_WATCH_PLAN.md`).
+
+---
+
+## v2 — 16 Dec ke badlav (pehle yeh padho)
+
+**Aapke faisle:**
+- B0 (purane data par naap) abhi **nahi** — pending. Pehle poora chalta system: B1 → B2 → B3 → B4, PAPER mein.
+- 🤖 PAPER auto entry B0 ke bina bhi (sirf PAPER). LIVE ab bhi is plan mein nahi.
+- **Retest entry sabse upar.** Breakout ke baad bhi kai din tak dobara entry ka mauka khud dhoondhna.
+
+**Imaandaar baat:** bina naap ke, PAPER ka journal hi pehla saboot hoga — aur 2–4 hafte ke kam trades "paisa banta hai"
+sabit nahi karte. B0 baad mein zaroor; LIVE ka sawaal B0 + PAPER dono ke baad hi.
+
+### Retest levels (toot ke baad upar se support) — 5 kism + reclaim
+
+| Priority | Setup | Level | Toota kab maana | Kab tak |
+|---|---|---|---|---|
+| ⭐⭐⭐⭐⭐ | **Double Support** | do alag kism ke level 0.25 Daily ATR ke andar → ek zone | dono ke apne niyam | — |
+| ⭐⭐⭐⭐⭐ | **PWH** (pichhle hafte ka high) | last poore hafte ka high | is hafte ka high ≥ PWH + 0.5 ATR | is hafte |
+| ⭐⭐⭐⭐ | **W box top** | Week naksha ke box ka high (daam ke neeche) | Daily close > top + 0.1 ATR | 40 session |
+| ⭐⭐⭐⭐ | **D box top** | Daily naksha ke box ka high (daam ke neeche) | Daily close > top + 0.1 ATR | 20 session |
+| ⭐⭐⭐ | **PDH** (kal ka high) | kal ka high | aaj ka high ≥ PDH + 0.5 ATR | aaj |
+| — | **Reclaim** | upar wala koi level jo toota aur phir wapas upar aaya | §stage dekho | — |
+
+Sab mein: **zone** = level ± 0.1 Daily ATR · **aayi upar se** = toot ke baad high ≥ level + 0.5 ATR · toot ke baad koi
+Daily close zone ke neeche nahi (warna 🔴 Failed, ya wapas upar aaye to Reclaim). Saari doori Daily ATR mein.
+
+### Stage — har stock, har level
+
+| Stage | Kab | Kaun dekhta |
+|---|---|---|
+| WAIT | zone se 1 ATR se zyada upar | scan (list mein nahi) |
+| **APPROACHING** (aa raha) | zone ke upar, ≤ 1 ATR — **alert pahunchne se pehle** (≤ 0.5 ATR par) | scan + watch |
+| **TOUCH** (chhua) | low zone mein aaya | scan (din ka low) + watch (5m) |
+| **REJECTION** | 15m candle zone mein gayi, zone ke upar band hui, candle ke upar wale aadhe mein (neeche wick) | watch (15m) |
+| **ENTRY READY** | REJECTION ke baad agli 3 15m candles mein koi close > rejection candle ka high; beech mein zone ke neeche close nahi | watch (15m) |
+| **CANCEL** | 15m close zone ke neeche → aaj is level par entry nahi | watch (15m) |
+| **RECLAIM** | CANCEL ke baad 15m close wapas zone ke upar → naya setup, phir wahi ENTRY READY niyam; SL dip ke low ke neeche | watch (15m) |
+
+**Sirf chhoone par entry nahi** — reaction (REJECTION + confirm) chahiye. Scan ke paas 15m nahi (har 5 min daam), isliye
+woh mota stage deta hai: aa raha · chhua · lauti (din ka low zone mein, daam upar) · toot raha (daam zone ke neeche).
+Asli REJECTION / ENTRY READY / CANCEL / RECLAIM sirf watch ke 10 stocks par.
+
+**Neeche se vs upar se:** 🟡 Breakout Coming = daam Daily box ke **andar**, top ki taraf **neeche se** (≤ 1 ATR).
+🔵 Retest Coming = daam level ke **upar**, toot ke baad **upar se** wapas support ki taraf.
+
+### 8 lists (📦 Scan tab, ek chip row; 🔵 default khuli)
+
+🟡 Breakout Coming · 🟢 Fresh Breakout (aaj top ke upar, ya pichhle 3 session mein 2 close upar, top se ≤ 1 ATR) ·
+🔵 Retest Coming · 🟣 Weekly Support (W box top / PWH) · 🟠 Daily Support (D box top / PDH) · ⭐ Double Support ·
+✅ Entry Ready (watch se) · 🔴 Failed (pichhle 5 session mein Daily close support ke neeche, ya breakout wapas box mein).
+
+### Har setup ke saath: Entry · SL · Target · Qty · Risk ₹ (%) · Reward ₹ · R · jagah · fail ka reason
+
+- **Entry:** retest = zone ka top (plan); asli = ENTRY READY candle ka close. Breakout Coming = top + 0.1 ATR.
+- **SL:** retest = level − 0.25 ATR (ENTRY READY par wick ke neeche: min(level − 0.25 ATR, wick low − 0.1 ATR)).
+  Reclaim = dip ke low − 0.1 ATR. Breakout Coming = top − 0.5 ATR (itna wapas = toot fail).
+- **Target:** pehla rok upar — toot ke baad ka sabse ooncha high, ya naksha ka agla Week / Daily level, jo pehle aaye.
+  Koi rok nahi = khula aasmaan: aadha entry + 3R par, baaki trail.
+- **Qty** = risk ₹ ÷ (entry − SL), neeche round. Risk ₹ ek setting (default ₹1,000 — aap badlo).
+- **Gates (✕ reason, row dikhti rahegi):** Week ⬇ `week_against` · risk > 3% `risk_wide` · R < 2.5 `no_room` ·
+  kharcha > 0.25R `cost_excessive` · breakout top se 1 ATR se zyada upar `late`. G8 (NIFTY) baad mein — uska data alag se.
+- Har number HYPOTHESIS, config mein naam se.
+
+### Watch, alerts, ticket, PAPER — §4–§7 waise hi, in badlav ke saath
+
+- 🤖 seats ka kram: ⭐ Double → PWH → W top → D top → PDH (retest) → Breakout Coming → Fresh. Sirf jinke gate paas.
+- Alerts: 📍 aa raha · 👆 chhua · ↩ rejection · ✅ entry ready · ❌ cancel · 🔁 reclaim · 🚀 breakout (Breakout Coming
+  wale par 15m close top + 0.1 ATR ke upar). Har alert din mein ek baar.
+- B3 ticket draft aur B4 🤖 PAPER: ENTRY READY (aur 🚀) par.
+- **Naya kram:** B1 lists → B2 watch + stage + alerts → B3 draft → B4 🤖 PAPER → B0 naap (baad mein) → B5 aapka faisla.
 
 ---
 
@@ -186,7 +257,7 @@ nahi (app mein bana hi nahi).
 |---|---|---|
 | **1. Alert** | entry par alert (app + Telegram), link se chart khule — map, support, top, SL, target ke saath | B2 se (default) |
 | **2. Draft** | alert ke saath ticket ka draft taiyaar (shares, SL, target, holding) — **✓ Apply aap karte ho** | B3 se |
-| **3. 🤖 PAPER** | system khud PAPER mein entry / exit karta hai, journal ke saath, §7 ki hadon mein | B4 se — sirf agar B0 paas |
+| **3. 🤖 PAPER** | system khud PAPER mein entry / exit karta hai, journal ke saath, §7 ki hadon mein | B4 se (v2: B0 ke bina — aapka faisla) |
 
 **LIVE:** is plan mein nahi. Main LIVE kabhi chalu nahi karunga; LIVE ka faisla sirf aapka, aur sirf jab naap + PAPER
 dono kharche ke baad paas hon.
@@ -208,7 +279,7 @@ dono kharche ke baad paas hon.
 
 ---
 
-## 10. Pehle naap — B0
+## 10. Naap — B0 (v2: baad mein, B4 ke baad)
 
 **Sawaal:** L1 / L2 / L3 ke stock, in niyamon se, kharche ke baad paisa banate hain kya — random se behtar?
 
@@ -232,7 +303,7 @@ dono kharche ke baad paas hon.
 
 ---
 
-## 11. Kadam
+## 11. Kadam (v2 kram: B1 → B2 → B3 → B4 → B0 → B5)
 
 | Kadam | Kya | Ho gaya jab |
 |---|---|---|
@@ -256,7 +327,7 @@ dono kharche ke baad paas hon.
 - Short / SELL nahi (app mein bana hi nahi). Index options is plan mein nahi.
 - Aaj ke W list / D list / ★ / A1–A5, Quick Setup aur Smart Nazar waise hi.
 - `stock-study/` (doosre session ka stock desk) ki koi file nahi badlegi.
-- Naap fail ho to auto trade nahi.
+- LIVE kabhi nahi (v2 mein 🤖 sirf PAPER, B0 ke bina — aapka faisla). B0 fail ho to 🤖 PAPER bhi band karne ki salah.
 
 ---
 
