@@ -1,6 +1,7 @@
 # 🚀 chart1: stocks scan → 10 ki watch → trade (support + Daily box breakout)
 
-**Tareekh:** 2026-12-16 · **v2** · **Status:** build chalu (B1 se), aapke 16 Dec ke faisle par — neeche "v2" pehle padho.
+**Tareekh:** 2026-12-16 · **v2** · **Status:** **B1 bana** (chart1 branch `claude/breakout-b1`; neeche "B1 ka nateeja"), B2
+agla — aapke 16 Dec ke faisle par; neeche "v2" pehle padho.
 v1 ke jo hisse v2 se takraate hain, unmein v2 maana jaayega.
 **Kiske liye:** aap, aur woh session jo chart1 mein yeh banayega.
 **Aadhaar:** TRADING ka map jo chart1 mein aa chuka hai (`CHART1-MAP-PORT-PLAN.md`, T2–T8) aur aapka 📦 Box scan + 10 stock
@@ -76,6 +77,18 @@ Asli REJECTION / ENTRY READY / CANCEL / RECLAIM sirf watch ke 10 stocks par.
   wale par 15m close top + 0.1 ATR ke upar). Har alert din mein ek baar.
 - B3 ticket draft aur B4 🤖 PAPER: ENTRY READY (aur 🚀) par.
 - **Naya kram:** B1 lists → B2 watch + stage + alerts → B3 draft → B4 🤖 PAPER → B0 naap (baad mein) → B5 aapka faisla.
+
+### B1 ka nateeja (16 Dec)
+
+- chart1 ke 📦 Scan tab mein 🚀 Breakout + Retest: 8 list ki chips (🔵 Retest Coming pehle khulti hai), har setup par
+  entry / SL / target / share / ₹ risk / reward / R / jagah aur ✕ gate. Setting `breakout` (sirf TRADING map ke saath),
+  ✓ Apply se; band = scan bilkul pehle jaisa. "Ek setup ka risk ₹" default ₹1,000. Sirf list — na watch badli, na order.
+- ✅ Entry Ready abhi khaali: woh 15m candle se aata hai (B2).
+- **Imaandaar baat:** kharcha (delivery ≈ 0.25 %) ke saamne retest ka SL (≈ 0.35 ATR) chhota hai. Daily ATR 2 % wale
+  stock par kharcha ≈ 0.36R → ✕. 301 nakli (random-walk) stocks par 147 stock 🔵 list par, unke 182 retest setup mein
+  sirf 1 sab gate paas (✕ kharcha 78, jagah 79, Week 24). Gate dheela nahi kiya. Asli market mein kitne paas — B0 batayega; SL / gate badalna aapka
+  faisla, naap ke baad.
+- Docs: chart1 `docs/breakout-build/README.md`; screenshots `docs/screens/breakout-b1-*.jpg`.
 
 ---
 

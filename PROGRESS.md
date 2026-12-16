@@ -1,5 +1,49 @@
 # PROGRESS
 
+## 2026-12-16 — B1: the 🚀 breakout + retest lists in chart1's 📦 scan (built, behind a setting)
+
+**You said: retest first, B0 later, build the working system (B1 → B4) in PAPER, never LIVE.
+B1 is built: the 📦 Scan tab now has the eight lists, 🔵 Retest Coming open first, and every
+setup shows entry, SL, target, shares, ₹ risk / reward, R, room and the gate it failed. It sits
+behind a new setting `breakout` (only with the TRADING map), switched with ✓ Apply. Off, the scan
+is exactly as before. Lists only: no watch change, no order.**
+
+chart1, new branch `claude/breakout-b1` (commit `cc187d2`), on top of `claude/mtf-map-t8` (`27d745d`):
+
+```
+tests/acceptance/breakout-scan.test.ts        19 passed (new)
+tests/integration/boxwatch-breakout.test.ts    2 passed (new)
+tests/web/box-breakout-lists.test.ts           6 passed (new)
+pnpm typecheck                                 green
+pnpm test                                      2593 passed · 2 failed · 1 skipped   (182 files, 22.8 min)
+```
+
+- The 2 failures are the known stock-delivery NRML tests (they failed before B1 too).
+- **Engine** (`apps/server/src/boxwatch/breakout.ts`, pure): PDH, PWH, broken Daily / Week box
+  tops (role reversal), ⭐ Double (two kinds within 0.25 ATR), reclaim, the Daily box top from
+  below, fresh breaks, failures. Every threshold a named HYPOTHESIS. A daily candle on or after
+  the scan day throws (no look-ahead).
+- **Your two examples are tests:** the ₹500 retest and PWH 500 + D top 502 = ⭐ Double, with the
+  exact plan.
+- **Browser check** (Chromium on the tests' fake Kite, 14 made-up stocks, desktop 1440 + phone
+  375): the switch asks ✓ Apply, every list, ₹5,000 risk, lists off = the W / D lists as before.
+  12 screenshots in chart1 `docs/screens/breakout-b1-*.jpg`; docs `docs/breakout-build/README.md`.
+- **✅ Entry Ready is empty in B1:** it needs the watch's 15m candles (B2).
+
+### Found: the cost gate rejects most retests
+
+Delivery costs ≈ 0.25 % against a retest stop of ≈ 0.35 ATR. At a 2 % Daily ATR that is ≈ 0.36R
+of cost, over the 0.25R gate. On 301 made-up random-walk stocks (not a market), 147 land on 🔵
+and 1 of their 182 retest setups passes every gate (cost 78, room 79, Week ⬇ 24). The gate is
+working (CLAUDE.md #11) and was not loosened. How many pass on real stocks is B0's question; a
+wider stop or a different gate is your decision after that.
+
+### Still open
+
+- B2 (the watch's seats, the 15m stage machine, ✅ Entry Ready, alerts), then B3, B4.
+- Your check of B1 on your own chart1 (Kite login, TRADING map on, 🚀 lists Chalu).
+- G8 (NIFTY 50's own trend as a gate) needs NIFTY's daily data: later.
+
 ## 2026-12-16 — the breakout plan: scan → 10 seat watch → trade (plan only, no code)
 
 **You asked for a final plan: scan stocks that sit on a support near the top of their Daily box
