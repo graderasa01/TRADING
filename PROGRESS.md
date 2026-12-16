@@ -1,5 +1,95 @@
 # PROGRESS
 
+## 2026-12-16 — T7: the map's levels in Smart Nazar's Naksha v2, behind its own setting
+
+**You said "haan dost T7 shuru kar do". T7 puts the TRADING map's ladder (seedhi) into chart1's
+Smart Nazar: each rung's Week / Daily / 15m edge becomes a level of 📍 Naksha v2 (and so of 🧭
+Soch), weighed 3 / 2 / 1, behind a new setting `naksha` that works only with `map` and changes
+only on ✓ Apply. The 📦 map card gets 👁 "Nazar yahan" chips: a tap makes a Smart Nazar place
+DRAFT at that rung, which you ✓ Apply yourself. With the setting off, Naksha v2, Soch, the scan,
+the watch and the card are exactly as before.**
+
+chart1, new branch `claude/mtf-map-t7` (commit `4589cbe`), on top of `claude/mtf-map-t6` (`8e12b5c`):
+
+```
+tests/acceptance/snazar-map-mtf.test.ts      8 passed (new)
+tests/integration/naksha-levels.test.ts      4 passed (new)
+tests/integration/snazar-naksha-map.test.ts  4 passed (new)
+tests/web/box-nazar-chips.test.ts            5 passed (new)
+Smart Nazar, box and map tests               6 files, 68 passed
+pnpm typecheck                               green
+pnpm test                                    2552 passed · 2 failed · 1 skipped   (178 files, 21.4 min)
+```
+
+- **chart1's full suite: nothing new fails.**
+  - The 2 failures are the known stock-delivery NRML tests (`stock-delivery.test.ts:557`
+    and `:622`), the same as on T2–T6 and the deployed line.
+  - 21 passes more than on T6 (2531): exactly the 21 new tests in 4 new files.
+  - The suite ran on the commit's tree, all but the README's T7 section, written while it
+    ran.
+- **Setting off = Naksha v2 unchanged, proved three ways.**
+  - A stream with no map source and one with an empty source give the same view and the same
+    zones at every close of two fixture days, and on a third the same whole stream (PRO +
+    Soch: ideas, events, map, plans, plan log, soch).
+  - PRO off: the source is never asked.
+  - On the real server: the map alone does not touch Smart Nazar; on → off gives the same
+    Naksha v2 as never on.
+- **Setting on: the map's levels, no look-ahead.** At each 15m bucket's start the map is read
+  on what had closed by then (Week / Daily on the days before, 15m on closed candles only); a
+  forming candle, a GAP candle or the day's own daily change nothing. Six buckets equal a
+  fresh map's reading.
+- **Browser check (Playwright, this cloud machine):** the whole app on the tests' fake Kite,
+  serving TRADING's golden SYNTHETIC set as "NIFTY BANK" (not a market), Smart Nazar PRO +
+  Soch on. Desktop 1440 and phone 375:
+  - the 📦 card's second row "📍 Smart Nazar: [Apne levels] [+ TRADING levels]"; the switch
+    asks ✓ Apply;
+  - Naksha v2's doors, the chart's door tags and the Soch lines then name "📦 Week / Daily /
+    15m box"; back on "Apne levels" they are gone;
+  - the 👁 chips (2 roks, 2 supports) and a tap's draft sheet (band, Resistance, note
+    "📦 D + 15m seedhi · ◆ bada level", ✓ Apply / ✕ Draft) — the draft was then discarded;
+  - map off with the levels on: the ask says the levels go too, and the server drops both;
+  - a History Replay of 2026-12-09: Naksha v2 with the map's levels there too.
+  - 15 screenshots in chart1's `docs/screens/mtfmap-t7-*.jpg`.
+- **Secret scan:** clean.
+
+### Built
+
+- `packages/chart-authoring`: new level kinds `MAPW` / `MAPD` / `MAP15` (weights 3 / 2 / 1,
+  words "📦 Week / Daily / 15m box") at the end of Naksha v2's kinds; an optional map source
+  (`SnzMtfSource.levelsAt(bucket)`) through `SnazarStream` → `SnzMapBook`. Absent = as before.
+- Server:
+  - `boxwatch/naksha-levels.ts`: the map read at a bucket's start → one level per frame per
+    rung (its edge nearest the price), memoised per bucket; `warm` reads the day's buckets
+    ahead with a breath between each.
+  - Box watch: the setting `naksha` (400 without `map`; map off drops it), `nakshaLevels` (deep
+    daily as the chart's map, 15m history asked once a day, shared with T6), and a tell when
+    it switches.
+  - Smart Nazar: `useBoxMap` — streams rebuilt when the setting switches (PRO only) and on a
+    new day; with the setting off, `rebuild` has no new `await`.
+- Web: the switch's second row (`BoxMapSwitch.tsx`), the 👁 chips (`BoxNakshaChip.tsx`), and
+  `placeFromRung` / `rungPlace` (`snazar/actions.ts`, `snazar/rung-place.ts`).
+- `scripts/mtfmap-audit-server.mts`: control `POST /snazar`, `POST /naksha`, `GET /naksha`.
+
+### Found
+
+- **A 📦 level can make a weak door.** Naksha v2's door rule is unchanged (strength ≥ 4 or ≥ 2
+  kinds), so a 📦 15m edge (weight 1) next to one lone own level of another kind is a door. In
+  the replay the ⬆ door became "IB low + 📦 15m box" (strength 2). For T8 to measure; an
+  option is to keep 📦 kinds out of the kinds count.
+- **Reading a bucket costs 100–250 ms** (the 15m frame's frontier runs again over the live
+  bars, ~4 ms a bar). A rebuild asks all of the day's buckets, so they are read ahead with a
+  breath between each; live, one read per new 15m bucket.
+- The screenshots' "data ruka" / "feed STALE" lines come from the test server's fake feed, not
+  from T7 (they are there with the setting off too).
+
+### Still open
+
+- **Your check on your own chart** (📦 card → "TRADING map" ✓ Apply → "+ TRADING levels"
+  ✓ Apply, with Smart Nazar PRO on).
+- The weights 3 / 2 / 1 are a hypothesis: T8 measures them, with the weak-door question.
+- Flattrade 15m history: no answer, so the default stays (no extra fetch).
+- `MZ_KINDS` unchanged: a door made only of 📦 levels is LEVEL in Soch, not MAZBOOT.
+
 ## 2026-12-15 — T6: TRADING's map on chart1's chart, behind the same setting
 
 **You said "haan dost T6 shuru kar do". T6 puts TRADING's map on chart1's chart: the Week /
