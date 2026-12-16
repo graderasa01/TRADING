@@ -1,6 +1,6 @@
 # 🗺 chart1 mein TRADING ka mapping system + aapke rules
 
-**Tareekh:** 2026-12-15 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · T5 ✅ (nayi branch `claude/mtf-map-t5`, setting `map` ke peeche) · T6 ✅ (nayi branch `claude/mtf-map-t6`, wahi setting; **aapke chart par verify baaki**) · agla: aapka verify, phir #5 ka sawaal.
+**Tareekh:** 2026-12-16 · **v4** · **Status:** T1 ✅ (TRADING) · T0 ✅ · T2 ✅ (chart1, nayi branch `claude/mtf-map-t2`) · T3 ✅ (nayi branch `claude/mtf-map-t3`) · T4 ✅ (nayi branch `claude/mtf-map-t4`) · T5 ✅ (nayi branch `claude/mtf-map-t5`, setting `map` ke peeche) · T6 ✅ (nayi branch `claude/mtf-map-t6`, wahi setting; **aapke chart par verify baaki**) · T7 ✅ (nayi branch `claude/mtf-map-t7`, setting `naksha` ke peeche; **aapke chart par verify baaki**) · agla: aapka verify, phir T8 (naap).
 **Kiske liye:** aap, aur woh session jo chart1 mein ye kaam karega.
 
 **Pichhle versions:**
@@ -197,7 +197,7 @@ se pehle khatam.
 | **T4 MTF + soch** ✅ | bars, frame, reader, card ki lines (Hinglish), shabd test; scan ke liye bina 15m ki reading (price = quote) → branch `claude/mtf-map-t4` (T3 ke upar) | reading parity + look-ahead + shabd tests green — **ho gaya: 120 readings + 96 scans Python jaisi, line for line; har card par V1–V6 aur shabd; card mein 11 jaan-boojh ki galtiyan, sab pakdi** |
 | **T5 Server** ✅ | W / D list + ★ + watch + A1–A5 naye map par, `boxwatch` mein, setting ke peeche (nahi = purana Box naksha) → branch `claude/mtf-map-t5` (T4 ke upar) | typecheck + tests; setting OFF = aaj ka output bilkul same — **ho gaya: OFF par purane box tests bina badle green, OFF → ON → OFF par rows wahi; ON par rows, levels aur alerts asli server (fake Kite) par; W1–W5 / D1–D4 har row par dobara gine** |
 | **T6 Web** ✅ | chart par W / D / 15m boxes + seedhi + freeze line, card, setting ka switch (✓ Apply) → branch `claude/mtf-map-t6` (T5 ke upar); 👁 chips nahi (#5: abhi nahi) | typecheck + tests + Replay mein browser screenshots; **aap apne chart par verify karo** — **ho gaya: typecheck, tests, browser (fake Kite + History Replay, desktop + phone 375); aapka verify baaki** |
-| **T7 Soch Naksha** | (✓ mile to) rungs Naksha v2 mein, setting ke peeche | tests; setting OFF = Naksha v2 bilkul same |
+| **T7 Soch Naksha** ✅ | (✓ mile to) rungs Naksha v2 mein, setting ke peeche → branch `claude/mtf-map-t7` (T6 ke upar); setting `naksha` (sirf `map` ke saath); 👁 Nazar yahan chips | tests; setting OFF = Naksha v2 bilkul same — **ho gaya: OFF par har close ka view, zones aur poori stream (PRO + Soch) same; ON → OFF = kabhi ON nahi jaisa; ON par map ke levels, look-ahead nahi; browser (fake Kite + History Replay, desktop + phone 375); aapka verify baaki** |
 | **T8 Naap** | rungs vs random levels; CONFLUENCE vs akela TF; W / D vs 15m — kharche ke baad | chart1 ka gate (`docs/CLAUDE_SMART_NAZAR_PRO_PLAN.md:398`): n ≥ 60, random se ≥ +0.10R, kharche ke baad ≥ 0, dono halves mein |
 | **T9 Purana hatao** | aapke "haan" ke baad percentile Box naksha ka code delete, setting hata kar naya map default | tests green; ek hi system |
 
@@ -247,10 +247,10 @@ branch; koi chalti branch nahi badlegi, merge / deploy aapke kehne par.
 | 2 | Bada level (BL1–BL3) ki jagah ◆ CONFLUENCE, naam "Bada level" rakh kar? | haan |
 | 3 | "Pakka toot": aapka V4 (apne TF ki 1 close) ya TRADING (2 close)? | alerts A3 / A4 mein aapka V4; chart par map ka toot (2 close) alag naam se |
 | 4 | T5 se aage kis line par: production `claude/box-scan-ft` ya local? | production (scan + watch wahin chalte hain) |
-| 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | abhi nahi; T6 ke baad poochhunga |
+| 5 | v3 ke sujhaav: 👁 Nazar chips, Soch Naksha levels | aapne "T7 shuru kar do" kaha → T7 mein bane, setting `naksha` ke peeche (default OFF) |
 | 6 | Purana Box naksha: T6 mein aapke verify ke baad delete (T9)? | haan, aapke "haan" ke baad hi |
 
-T0 se T6 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
+T0 se T7 ho gaye. T2: TRADING ka box engine TypeScript mein (`packages/mtf-map`, branch `claude/mtf-map-t2`);
 dono golden files ke saare 28 snapshots bit-for-bit same. T3: live frontier + interpreter (branch `claude/mtf-map-t3`);
 har live run ki har candle aur har reading ka har READY frame Python jaisa. T4: teen frame, reading, scan (bina 15m)
 aur Hinglish card (branch `claude/mtf-map-t4`); har reading aur har scan Python jaisa, line for line. T5: server ka
@@ -259,6 +259,24 @@ aur Hinglish card (branch `claude/mtf-map-t4`); har reading aur har scan Python 
 seedhi aur freeze line, 📦 card, aur setting ka switch (✓ Apply) — branch `claude/mtf-map-t6`; setting OFF par chart,
 card, scan sab aaj jaisa; ON par chart par sirf naya map (kabhi dono nahi). Agla: **aap apne chart par verify karo**
 (📦 card ya 📦 Scan tab mein "TRADING map" → ✓ Apply); phir #5 (👁 chips, Soch Naksha) ka sawaal; T7 aapke kehne par.
+T7 (aapke "T7 shuru kar do" par): map ki seedhi ke Week / Daily / 15m kinare Smart Nazar ke 📍 Naksha v2 (aur 🧭 Soch)
+mein naye levels (wazan 3 / 2 / 1), alag setting `naksha` ke peeche (sirf `map` ke saath, ✓ Apply), aur 📦 card mein
+👁 Nazar yahan chips (tap = Smart Nazar ki jagah ka draft, ✓ Apply ke bina kuch nahi) — branch `claude/mtf-map-t7`;
+setting OFF par Naksha v2, Soch, scan, watch, card sab aaj jaisa. Agla: **aap apne chart par verify karo** (📦 card →
+"TRADING map" ✓ Apply → "📍 Smart Nazar: + TRADING levels" ✓ Apply; Smart Nazar PRO chalu ho); phir T8 (naap).
+
+**T7 ke faisle (mere; aapke ✓ ke liye; wazan HYPOTHESIS, T8 naapega):**
+
+| Kya | Kaise |
+|---|---|
+| Setting | BoxWatch ki alag setting `naksha`, sirf `map` ke saath (bina map 400); map OFF to yeh bhi OFF. `map` mein hi nahi milaya, taaki jo map chala rahe hain unka Naksha v2 chupke se na badle. Smart Nazar ki settings / jagah ki book mein koi nayi key nahi (unka schema strict hai) |
+| Levels | har 15m bucket ke shuru par map padha (Week / Daily us din se pehle ki daily par, 15m sirf band candles par); seedhi ke har rung mein har frame ka ek level (us frame ka daam ke paas wala kinara); naye kinds `MAPW` / `MAPD` / `MAP15`, wazan 3 / 2 / 1, naam "📦 Week / Daily / 15m box" |
+| Darwaza | Naksha v2 ka niyam nahi badla (taaqat ≥ 4 ya ≥ 2 alag kinds). Isliye 📦 15m (wazan 1) kisi akele apne level ke paas aaye to bhi darwaza ban jaata hai — replay mein dikha ("IB low + 📦 15m box", taaqat 2). T8 mein dekhna; chahein to 📦 ko kinds ki ginti se bahar rakh sakte hain |
+| Soch | wahi zones padhta hai; `MZ_KINDS` nahi badle: sirf 📦 wala darwaza LEVEL, PDH / PDL / hafte ka MAZBOOT jaisa pehle |
+| Sirf PRO | asar sirf Naksha v2 (PRO) par; Smart Nazar / PRO OFF par source poocha hi nahi jaata |
+| Kharcha | ek bucket padhna ≈ 100–250 ms (15m frontier dobara); rebuild mein din ke bucket pehle se padhe jaate hain, har ek ke baad saans; live mein har 15m bucket par ek padhai. OFF par koi naya `await` nahi |
+| 👁 chips | 📦 map card mein, jab Smart Nazar isi chart ko padh raha ho: 2 paas ke rok + 2 support. Tap = nayi USER jagah ka draft (band = rung ke kinare, kam se kam ± 0.3 ATR5; 1% se chauda ho to daam ± 0.3 ATR5; upar Resistance / neeche Support; aaj tak); sheet khulti hai, ✓ Apply aapka |
+| Flattrade | jawab nahi aaya, default wahi: koi extra 15m history nahi |
 
 **T6 ke faisle (mere; aapke ✓ ke liye):**
 
