@@ -1,7 +1,7 @@
 # 🚀 chart1: stocks scan → 10 ki watch → trade (support + Daily box breakout)
 
-**Tareekh:** 2026-12-16 · **v2** · **Status:** **B1 bana** (chart1 branch `claude/breakout-b1`; neeche "B1 ka nateeja"), B2
-agla — aapke 16 Dec ke faisle par; neeche "v2" pehle padho.
+**Tareekh:** 2026-12-16 · **v2** · **Status:** **B1 + B2 bane** (chart1 branches `claude/breakout-b1`, `claude/breakout-b2`; neeche "B1 ka nateeja",
+"B2 ka nateeja"), B3 agla — aapke 16 Dec ke faisle par; neeche "v2" pehle padho.
 v1 ke jo hisse v2 se takraate hain, unmein v2 maana jaayega.
 **Kiske liye:** aap, aur woh session jo chart1 mein yeh banayega.
 **Aadhaar:** TRADING ka map jo chart1 mein aa chuka hai (`CHART1-MAP-PORT-PLAN.md`, T2–T8) aur aapka 📦 Box scan + 10 stock
@@ -89,6 +89,23 @@ Asli REJECTION / ENTRY READY / CANCEL / RECLAIM sirf watch ke 10 stocks par.
   sirf 1 sab gate paas (✕ kharcha 78, jagah 79, Week 24). Gate dheela nahi kiya. Asli market mein kitne paas — B0 batayega; SL / gate badalna aapka
   faisla, naap ke baad.
 - Docs: chart1 `docs/breakout-build/README.md`; screenshots `docs/screens/breakout-b1-*.jpg`.
+
+### B2 ka nateeja (16 Dec)
+
+- Watch wale har stock par uske aaj ke zone aur har zone ki stage, **band** 15m candle se: 📍 aa raha (pahunchne se
+  pehle) → 👆 chhua (sirf chhoone par BUY nahi) → ↩ 15m zone se lauti → ✅ Entry Ready (agli 3 candle mein 15m close us
+  candle ke high ke upar); ❌ 15m close zone ke neeche · 🔁 ek reclaim · ⛔ aaj nahi; 🟡 box top neeche se → 🚀 15m close
+  top + 0.1 ATR ke upar. Entry = wahi 15m close · SL = level − 0.25 ATR ya touch ke baad ka low − 0.1 ATR (jo neeche ho).
+  09:30–15:00 ke bahar ✅ par ✕ (nayi entry nahi).
+- Har event din mein ek alert (app + Telegram), "sirf alert, koi order nahi". ✅ Entry Ready list ab watch se bharti hai,
+  paas wale pehle.
+- 🤖 Auto seats (setting `autoSeats`, ✓ Apply, max 1–10, sirf 🚀 lists ke saath): subah ek baar ya "Abhi bharo"; ⭐ →
+  PWH → W top → D top → PDH → 🟡 → 🟢, **sirf sab gate paas**; 📌 kabhi nahi hilta; 11th stock = sabse neeche wali 🤖
+  seat jagah deti hai; 🤖 par ✕ = aaj dobara nahi; restart ke baad wahi seats. 💼 position seat B3 / B4 ke saath.
+- **Imaandaar baat:** 750 nakli din (random walk, market nahi) par 450 ✅ / 🚀 aaye, **sirf 45 (10 %) sab gate paas**.
+  Din ke ant mein ✅ zone: ✕ jagah 171, risk 54, waqt 17, late 8, kharcha 1, paas 26. Confirmation ki entry zone ke top
+  se upar hoti hai, to rok tak jagah ghatti hai (R < 2.5). Gate dheela nahi kiya; B0 batayega asli market mein kitne.
+- Docs: chart1 `docs/breakout-build/README.md` (B2 section); screenshots `docs/screens/breakout-b2-*.jpg`.
 
 ---
 

@@ -1,5 +1,66 @@
 # PROGRESS
 
+## 2026-12-16 — B2: the watch's 15m stages, alerts, ✅ Entry Ready and 🤖 Auto seats (built, behind settings)
+
+**B2 is built. A watched stock now shows its zones of the day and the stage of each, from closed
+15m candles: 📍 coming (said before the price gets there) → 👆 touched (never a BUY on a touch) →
+↩ a 15m turn up from the zone → ✅ Entry Ready on a 15m close above that candle's high within 3
+candles; ❌ cancel on a 15m close under the zone, 🔁 one reclaim, ⛔ no more entries there today;
+🟡 a box top from below → 🚀 on a 15m close above it. Every event is one alert a day (app +
+Telegram, "sirf alert, koi order nahi"). The ✅ Entry Ready list now fills from the watch. 🤖 Auto
+seats (a new setting, ✓ Apply) fill the empty watch seats from the 🚀 lists in your order, only
+with setups that pass every gate. Settings off = the app exactly as before. No order anywhere.**
+
+chart1, new branch `claude/breakout-b2` (commit `2db0fd7`), on top of `claude/breakout-b1` (`cc187d2`):
+
+```
+tests/acceptance/breakout-watch.test.ts            18 passed (new)
+tests/acceptance/breakout-seats.test.ts             5 passed (new)
+tests/integration/boxwatch-breakout-watch.test.ts   1 passed (new)
+tests/integration/boxwatch-auto-seats.test.ts       3 passed (new)
+tests/acceptance/breakout-scan.test.ts             20 passed (B1: 19)
+tests/web/box-breakout-lists.test.ts                8 passed (B1: 6)
+pnpm typecheck                                      green
+pnpm test                                           2623 passed · 2 failed · 1 skipped   (186 files, 25.2 min)
+```
+
+- The 2 failures are the known stock-delivery NRML tests (they failed before B1 too).
+- **Stage machine** (`apps/server/src/boxwatch/breakout-watch.ts`, pure): reads today's closed 5m
+  and 15m candles again at every close (nothing kept between reads); a candle that has not closed
+  yet throws. Entry = the confirming 15m close; SL = level − 0.25 ATR or the low since the touch
+  − 0.1 ATR, whichever is lower. Every ✅ / 🚀 is priced again through B1's gates, and outside
+  09:30–15:00 IST it is ✕ (no new entry then). A level that failed on a Daily close starts the day
+  cancelled. Every new threshold a named HYPOTHESIS in `BR`.
+- **Alerts:** each event once a day per zone (a reclaim's ✅ is its own), sent only in the session
+  and only while fresh (20 min); a ✕ ✅ is sent too, with its reason ("— trade nahi").
+- **🤖 Auto seats** (setting `autoSeats`: 0 = off, max 1–10, only with the 🚀 lists): chosen once
+  in the morning when the day's lists are made, or with "Abhi bharo"; ⭐ Double → PWH → W top →
+  D top → PDH → 🟡 Breakout Coming → 🟢 Fresh, only setups that pass every gate, each stock once,
+  the bigger R first. Your 📌 are never moved; 📌 on a 🤖 row makes it yours; an 11th stock takes
+  the lowest 🤖 seat; ✕ on a 🤖 row = not picked again today (even after switching off and on).
+  Stored in the DB: a restart keeps the seats.
+- **Browser check** (Chromium on the tests' fake Kite with made-up minute candles, 15 made-up
+  stocks, desktop 1440 + phone 375): the switch asks ✓ Apply; the watch shows ✅ (SYN08, ✕ room),
+  ↩ with the high to beat and by when (SYN01), 🚀 ✅ passing (SYN15); 🤖 rows with 📌 ✕; the ✅
+  list "1 / 2 sab gate paas", the passing one first; pin; seats off = only your 📌. No console
+  errors. 9 screenshots in chart1 `docs/screens/breakout-b2-*.jpg`; docs
+  `docs/breakout-build/README.md`.
+
+### Found: ✅ comes, but most fail the room gate
+
+On 750 made-up days (150 random-walk stocks × 5 made-up days; not a market): 603 👆, 301 ↩,
+450 ✅ / 🚀 — 45 of them (10 %) pass every gate. The ✅ zones at the day's end: room 171, risk >
+3 % 54, outside 09:30–15:00 17, late 8, cost 1, **pass 26**. The confirmation entry sits above the
+zone's top, so the room to the first rok shrinks and R falls under 2.5. The gate is working and was
+not loosened; the 🤖 seats pick only passing setups for this reason. B0 will say how many pass on
+real stocks.
+
+### Still open
+
+- B3 (a ticket draft from ✅, your ✓ Apply), then B4 (🤖 PAPER). 💼 position seats come with them.
+- Your check of B1 + B2 on your own chart1 (Kite login, TRADING map on, 🚀 lists Chalu, 🤖 seats).
+- G8 (NIFTY 50's own trend as a gate) needs NIFTY's daily data: later.
+
 ## 2026-12-16 — B1: the 🚀 breakout + retest lists in chart1's 📦 scan (built, behind a setting)
 
 **You said: retest first, B0 later, build the working system (B1 → B4) in PAPER, never LIVE.
