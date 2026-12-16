@@ -1,5 +1,29 @@
 # PROGRESS
 
+## 2026-12-16 — the breakout plan: scan → 10 seat watch → trade (plan only, no code)
+
+**You asked for a final plan: scan stocks that sit on a support near the top of their Daily box
+(or have just broken out), watch 10 of them (filled automatically, and by you), and take the
+trade on the 15m candle with a small stop. It is `CHART1-BREAKOUT-PLAN.md` (Hinglish), for you to
+read and ✓ / ✎. Nothing was built.**
+
+- Built on what chart1 already has: the TRADING map's states (`APPROACHING_UPPER`,
+  `BREAK_ATTEMPT_UP`, `ACCEPTED_ABOVE`, `BREAKOUT_FAILED`, `REVISIT`), the 📦 scan of ~200 F&O
+  stocks at 08:45 with prices every 5 minutes, the 10 stock watch (app + Telegram), the stock
+  BUY ticket (CNC, carry, backup stop) and Smart Nazar's 🤖 auto PAPER limits as the pattern.
+- The plan: gates G1–G8 with a named reason for every "no"; three lists (support + near the top,
+  fresh breakouts, retests); seats 📌 yours / 🤖 auto / 💼 position; two 15m entries (PALAT,
+  NIKLA); exits X1–X7; size from the stop; delivery costs as a gate.
+- **Measurement first (B0):** the daily form of the rules on ~200 F&O stocks × 3+ years, written
+  down before the run, net of costs, against random days. The data lives on your machine (the
+  scan's `daily.json` with the map on), not in this cloud machine. Survivorship bias noted.
+- LIVE stays out of the plan; 🤖 PAPER only if B0 passes.
+
+### Still open
+
+- Your read of the plan and its 8 decisions (F1–F8), then "B0 shuru kar do".
+- Where B0 runs: on your machine, or the data file on a new branch for a cloud session.
+
 ## 2026-12-16 — T8: the map's levels measured net of costs — the gate fails
 
 **You said "haan dost T8 shuru kar do". T8 measures whether the TRADING map's ladder (seedhi) earns
