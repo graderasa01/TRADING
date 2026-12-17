@@ -1,7 +1,7 @@
 # 🚀 chart1: stocks scan → 10 ki watch → trade (support + Daily box breakout)
 
-**Tareekh:** 2026-12-16 · **v2** · **Status:** **B1 + B2 bane** (chart1 branches `claude/breakout-b1`, `claude/breakout-b2`; neeche "B1 ka nateeja",
-"B2 ka nateeja"), B3 agla — aapke 16 Dec ke faisle par; neeche "v2" pehle padho.
+**Tareekh:** 2026-12-16 · **v2** · **Status:** **B1 + B2 + B3 bane** (chart1 branches `claude/breakout-b1`, `claude/breakout-b2`,
+`claude/breakout-b3`; neeche "B1 / B2 / B3 ka nateeja"), B4 agla — aapke 16 Dec ke faisle par; neeche "v2" pehle padho.
 v1 ke jo hisse v2 se takraate hain, unmein v2 maana jaayega.
 **Kiske liye:** aap, aur woh session jo chart1 mein yeh banayega.
 **Aadhaar:** TRADING ka map jo chart1 mein aa chuka hai (`CHART1-MAP-PORT-PLAN.md`, T2–T8) aur aapka 📦 Box scan + 10 stock
@@ -106,6 +106,26 @@ Asli REJECTION / ENTRY READY / CANCEL / RECLAIM sirf watch ke 10 stocks par.
   Din ke ant mein ✅ zone: ✕ jagah 171, risk 54, waqt 17, late 8, kharcha 1, paas 26. Confirmation ki entry zone ke top
   se upar hoti hai, to rok tak jagah ghatti hai (R < 2.5). Gate dheela nahi kiya; B0 batayega asli market mein kitne.
 - Docs: chart1 `docs/breakout-build/README.md` (B2 section); screenshots `docs/screens/breakout-b2-*.jpg`.
+
+### B3 ka nateeja (16 Dec)
+
+- Watch par jis zone ka ✅ / 🚀 **sab gate paas** ho, uske neeche 🎫 ticket: `BUY 52 SYN15 · CNC · Carry · entry ≤ 879.09 ·
+  SL 860.7 · target 1,110.7 · risk ₹985 · reward ₹12,015 · R 12.2 · backup −10%` aur button **✓ Apply (PAPER)**. Entry ≤ =
+  abhi ka daam + 0.05 ATR (pichha nahi); share = risk ₹ ÷ (sabse bura fill − SL), sabse bura fill = entry ≤ + order ke
+  reprice tick. Ticket ke daam par har gate dobara.
+- ✓ par server sab dobara jaanchta hai: session 09:30–15:00, zone abhi READY + paas, feed LIVE, wahi SL / target jo dikha
+  (share kabhi zyada nahi), aur hadein: ek stock ek din ek ticket · stock ka pichhla ticket khula ho to nahi · din mein 3 ·
+  5 khule · khule ticketon ka kul risk ≤ 5 × risk ₹. Phir stock ke chart par **PAPER pattern**: BUY CNC Carry, entry daam
+  zone ke upar aur ≤ entry, 15m close zone ke neeche = cancel, SL / target stock ke daam par, backup −10 %. PAPER ke alawa
+  code mein ban hi nahi sakta. **Kite par koi order nahi.**
+- Row par ticket ka haal (⏳ intezaar → 📨 order → 💼 trade mein · 52 @ 878.05 → 🏁 band · trade khatam (SL)), watch ke
+  upar hadon ki ginti, ek alert. Ledger DB mein (`boxwatch.tickets`).
+- Browser (nakli stock SYN15): ✓ Apply → simulated fill 52 @ 878.05 → chart par 🎫 pattern (PAPER, net ₹ kharche ke baad),
+  Positions mein simulated CNC position, Kite account khaali. Test mein daam SL ke neeche = poori exit.
+- **Imaandaar baat:** sabse bure fill par share / R naapne se kuch ✅ ✕ ho jaate hain — aapka ₹500 example 503 par paas
+  (R 2.66), 505 par ✕ jagah (R 2.03). Gate dheela nahi kiya. CNC stock par broker-side stop nahi (server band = exit
+  nahi): PAPER mein farq nahi, LIVE (aapka faisla) se pehle zaroori.
+- Docs: chart1 `docs/breakout-build/README.md` (B3 section); screenshots `docs/screens/breakout-b3-*.jpg`.
 
 ---
 

@@ -1,5 +1,61 @@
 # PROGRESS
 
+## 2026-12-16 — B3: 🎫 the ✅ Entry Ready ticket and ✓ Apply (PAPER) (built, behind settings)
+
+**B3 is built. On the watch, a ✅ / 🚀 zone that passes every gate now shows its 🎫 ticket — BUY the
+shares, CNC, Carry, the highest entry, SL, target, the risk / reward ₹, R and the backup stop — with
+a ✓ Apply (PAPER) button. Your ✓ makes it a PAPER pattern on the stock's own chart: simulated fills
+only, nothing sent to Kite, LIVE untouched. The row then shows the ticket's state (waiting → order →
+in the trade → over). Settings off = the app exactly as before.**
+
+chart1, new branch `claude/breakout-b3` (commit `59dc50c`), on top of `claude/breakout-b2` (`2db0fd7`):
+
+```
+tests/acceptance/breakout-ticket.test.ts           21 passed (new)
+tests/integration/boxwatch-ticket.test.ts           1 passed (new)
+tests/web/box-breakout-ticket.test.ts               3 passed (new)
+pnpm typecheck                                      green
+pnpm test                                           2648 passed · 2 failed · 1 skipped   (189 files, 26.0 min)
+```
+
+- The 2 failures are the known stock-delivery NRML tests (they failed before B1 too).
+- **The ticket** (`brTicketPlan`, pure): the entry cap = the price now + 0.05 ATR (no chase above
+  it); the shares = risk ₹ ÷ (the worst fill − SL), the worst fill = the cap + the order's offset and
+  reprice ticks, so the risk never exceeds the setting; every B1 gate again at the ticket's prices;
+  no ticket under the zone.
+- **✓ Apply** (`POST /api/boxwatch/ticket`): the server checks everything again, one ✓ at a time —
+  the 🚀 lists on, 09:30–15:00 in the session, the zone still READY and passing, a LIVE feed, the
+  same SL and target the page showed (never more shares than shown) — and the limits: one ticket per
+  stock per day, none while the stock's earlier ticket is open, 3 new a day, 5 open, their risk
+  within 5 × the risk setting. Then the PAPER pattern (`brTicketDoc`, pure; anything but PAPER
+  throws): BUY CNC, Carry, the entry on a price above the zone and at most the cap, a 15m close under
+  the zone cancels before the entry, SL and target on the stock's price, the CNC emergency exit
+  (−10 %) as the backup, entries today only. A pattern that does not run PAPER is removed at once.
+- **Shown:** the row's 🎫 state, the limits line ("aaj 1/3 · khule 1/5 · risk ₹985/₹5,000"), one
+  alert; passing ✅ / 🚀 alerts say the ticket is ready. The ledger is in the DB (`boxwatch.tickets`).
+- **Browser check** (Chromium on the tests' fake Kite, made-up minutes, desktop 1440 + phone 375):
+  SYN15's 🚀 ✅ shows the ticket; ✓ Apply → the simulated fill 52 @ 878.05 → "💼 trade mein"; the
+  stock's chart shows the 🎫 pattern (PAPER, net ₹ after costs, entry and SL lines); Positions shows
+  the simulated CNC position and its order, and the Kite account (read-only) has no position. No
+  console errors. 8 screenshots in chart1 `docs/screens/breakout-b3-*.jpg`; docs
+  `docs/breakout-build/README.md` (B3).
+- New thresholds are named HYPOTHESIS values in `BR` (`ticketSlackAtr` 0.05, `ticketsDay` 3,
+  `ticketsOpen` 5).
+
+### Found: sizing at the worst fill costs R; no broker-side stop on CNC
+
+- Your ₹500 example (D top 500 READY, risk ₹1,000) passes at 503 (cap 504, 104 shares, R 2.66) but
+  fails the room gate at 505 (R 2.03): the fill slack and the reprice ticks eat R. Not loosened.
+- The app has no broker-side stop for a CNC stock ("broker SL: OFF"): if the server stops, nothing
+  exits the position. No matter in PAPER; needed before any LIVE (your decision, not now).
+
+### Still open
+
+- B4 (🤖 PAPER auto entry with the same server function, partial booking, trailing SL, the journal
+  net of costs, day / week max loss ₹). 💼 position seats come with it.
+- Your check of B1–B3 on your own chart1 (Kite login, TRADING map on, 🚀 lists Chalu, ✓ Apply PAPER).
+- G8 (NIFTY 50's own trend as a gate) needs NIFTY's daily data: later.
+
 ## 2026-12-16 — B2: the watch's 15m stages, alerts, ✅ Entry Ready and 🤖 Auto seats (built, behind settings)
 
 **B2 is built. A watched stock now shows its zones of the day and the stage of each, from closed
